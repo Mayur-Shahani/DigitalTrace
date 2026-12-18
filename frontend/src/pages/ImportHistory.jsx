@@ -374,24 +374,40 @@ function ImportHistory() {
                 {step === 3 && (
                     <div>
                         <span className="import-eyebrow">Step 4</span>
-                        <h2>Export and download the CSV</h2>
+                        <h2>Export and Download Your CSV File</h2>
+
                         <ol className="import-instructions">
-                            <li><strong>Open the installed extension.</strong><span>Use the browser toolbar icon.</span></li>
-                            <li><strong>Check the extension's export instructions.</strong><span>Controls and supported formats vary; do not assume a particular export button or CSV option exists.</span></li>
-                            <li><strong>Choose the date range if offered.</strong><span>If date filtering is unavailable, the export may include a different time span than intended.</span></li>
-                            <li><strong>Export as CSV if supported.</strong><span>DigitalTrace accepts CSV, not JSON, HTML, XLS, or screenshots. If CSV is unavailable, choose another verified tool.</span></li>
-                            <li><strong>Download and locate the file.</strong><span>Check Downloads, then confirm its headers include URL and Visit Time or a recognized equivalent.</span></li>
+                            <li>
+                                <strong>Click Download as CSV.</strong>
+                                <span>After selecting your history range, click the Download as CSV button in Quick Chrome History Export.</span>
+                            </li>
+                            <li>
+                                <strong>Wait for the download.</strong>
+                                <span>The CSV file should be saved to your computer's Downloads folder.</span>
+                            </li>
+                            <li>
+                                <strong>Locate your file.</strong>
+                                <span>Open Chrome Downloads using Ctrl + J, then locate the exported CSV.</span>
+                            </li>
+                            <li>
+                                <strong>Check the file.</strong>
+                                <span>Confirm that it contains browsing URLs, dates, times and page titles before continuing.</span>
+                            </li>
                         </ol>
-                        <div className="troubleshooting">
-                            <strong>Common issues</strong>
-                            <p><b>Extension hidden:</b> pin it from the toolbar menu.</p>
-                            <p><b>Missing permission:</b> review the extension's documentation and browser permissions; grant access only if you trust the extension.</p>
-                            <p><b>Empty export:</b> confirm history exists in this browser profile and widen the date range if the extension supports it.</p>
-                            <p><b>Wrong format:</b> export CSV again and open the file in a text editor to verify headers.</p>
+
+                        <div className="privacy-callout">
+                            <ShieldCheck size={20} />
+                            <div>
+                                <strong>Important</strong>
+                                <ul>
+                                    <li>Select CSV, not JSON or XLSX.</li>
+                                    <li>If the extension displays a payment prompt, do not purchase automatically. Pause and check the displayed options first.</li>
+                                    <li>Keep the downloaded CSV file unchanged for the next step.</li>
+                                </ul>
+                            </div>
                         </div>
                     </div>
                 )}
-
                 {step === 4 && (
                     <form onSubmit={uploadFile}>
                         <span className="import-eyebrow">Step 5</span>
