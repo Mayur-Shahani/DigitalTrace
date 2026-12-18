@@ -334,22 +334,43 @@ function ImportHistory() {
                 {step === 2 && (
                     <div>
                         <span className="import-eyebrow">Step 3</span>
-                        <h2>Install and configure safely</h2>
+                        <h2>Open and Configure the Extension</h2>
+
+                        <p className="import-lead">
+                            After installing Quick Chrome History Export, follow these instructions:
+                        </p>
+
                         <ol className="import-instructions">
-                            <li><strong>Open the official store.</strong><span>Use the store link from the previous step and verify the listing belongs to the expected publisher.</span></li>
-                            <li><strong>Install the extension.</strong><span>Use the installation control shown on the official store listing. DigitalTrace cannot install it for you.</span></li>
-                            <li><strong>Pin or open the extension.</strong><span>Pin it from the toolbar puzzle/menu icon if you want it easier to find.</span></li>
-                            <li><strong>Review permissions.</strong><span>Grant access only if you trust the extension and agree with the permissions it requests.</span></li>
-                            <li><strong>Check export options.</strong><span>If available, choose CSV and ensure URLs and visit timestamps are included. A date-range option may not be available.</span></li>
+                            <li>
+                                <strong>Open the extension.</strong>
+                                <span>Click the Extensions (puzzle) icon in your Chrome toolbar and select Quick Chrome History Export.</span>
+                            </li>
+                            <li>
+                                <strong>Choose your history range.</strong>
+                                <span>Under How far back?, select the browsing history period you want to export.</span>
+                            </li>
                         </ol>
-                        <div className="toolbar-illustration" aria-label="Generic browser toolbar illustration">
-                            <span className="toolbar-window">Aa</span>
-                            <span className="toolbar-puzzle">Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢</span>
-                            <span className="toolbar-extension">Extension</span>
+
+                        <ul className="import-check-list">
+                            <li><CheckCircle size={17} /> Last day</li>
+                            <li><CheckCircle size={17} /> Last week</li>
+                            <li><CheckCircle size={17} /> Last month</li>
+                            <li><CheckCircle size={17} /> Forever</li>
+                        </ul>
+
+                        <div className="privacy-callout">
+                            <ShieldCheck size={20} />
+                            <div>
+                                <strong>Understand the Forever option</strong>
+                                <p>Forever exports all history still available in your Chrome browser. Chrome may automatically remove older browsing history, so this does not guarantee lifetime records.</p>
+                            </div>
                         </div>
+
+                        <p className="import-lead">
+                            Once you have selected your preferred history range, continue to Step 4 to download your history as a CSV file.
+                        </p>
                     </div>
                 )}
-
                 {step === 3 && (
                     <div>
                         <span className="import-eyebrow">Step 4</span>
