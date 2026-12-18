@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import { getUserProfile, updateUserProfile } from '../services/authService';
+import { clearAuthSession, announceAuthChange } from '../services/api';
 
 function Settings({ theme, setTheme }) {
     const navigate = useNavigate();
@@ -83,8 +84,8 @@ function Settings({ theme, setTheme }) {
     };
 
     const handleLogout = () => {
-        localStorage.removeItem('token');
-        sessionStorage.removeItem('token');
+        clearAuthSession();
+        announceAuthChange();
         navigate('/login', { replace: true });
     };
 

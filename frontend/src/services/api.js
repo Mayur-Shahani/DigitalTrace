@@ -1,6 +1,39 @@
 
 import axios from 'axios';
 
+const IMPORT_SESSION_KEYS = [
+    'importBrowser',
+    'importStep',
+    'importResult'
+];
+
+export const AUTH_CHANGE_KEY = 'digitaltrace:auth-change';
+
+export function clearImportSessionStorage() {
+    Object.keys(sessionStorage).forEach((key) => {
+        if (
+            IMPORT_SESSION_KEYS.some(
+                (prefix) => key === prefix || key.startsWith(`${prefix}:`)
+            )
+        ) {
+            sessionStorage.removeItem(key);
+        }
+    });
+}
+
+export function clearAuthSession() {
+    localStorage.removeItem('token');
+    sessionStorage.removeItem('token');
+    clearImportSessionStorage();
+}
+
+export function announceAuthChange() {
+    localStorage.setItem(
+        AUTH_CHANGE_KEY,
+        `${Date.now()}:${Math.random()}`
+    );
+}
+
 const api = axios.create({
     baseURL:
         import.meta.env.VITE_API_URL ||
@@ -10,7 +43,7 @@ const api = axios.create({
     }
 });
 
-// Automatically attach the JWT token to requests.
+// Automatically attach the session-only JWT token.
 api.interceptors.request.use((config) => {
     const token = sessionStorage.getItem('token');
 
@@ -21,7 +54,7 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-// Clear an expired session and return to the login page.
+// Clear an expired session and notify other tabs.
 api.interceptors.response.use(
     (response) => response,
     (error) => {
@@ -29,8 +62,8 @@ api.interceptors.response.use(
         const url = error.config?.url || '';
 
         if (status === 401 && !url.includes('/users/login')) {
-            localStorage.removeItem('token');
-            sessionStorage.removeItem('token');
+            clearAuthSession();
+            announceAuthChange();
 
             if (window.location.pathname !== '/login') {
                 window.location.assign('/login');

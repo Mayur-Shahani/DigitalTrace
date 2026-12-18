@@ -165,8 +165,8 @@ router.delete('/uploads/:id', authMiddleware, async (req, res) => {
 
         // Foreign keys cascade to browser_history.
         await client.query(
-            'DELETE FROM uploaded_files WHERE id = $1',
-            [uploadId]
+            'DELETE FROM uploaded_files WHERE id = $1 AND user_id = $2',
+            [uploadId, req.user.id]
         );
 
         await client.query('COMMIT');

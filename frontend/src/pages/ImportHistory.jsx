@@ -11,6 +11,7 @@ import {
     UploadCloud
 } from 'lucide-react';
 import api from '../services/api';
+import { getUserProfile } from '../services/authService';
 
 const STEPS = [
     'Choose browser',
@@ -27,11 +28,9 @@ const STORE_LINKS = {
 };
 
 function ImportHistory() {
-    const [browser, setBrowser] = useState(() => sessionStorage.getItem('importBrowser') || '');
-    const [step, setStep] = useState(() => {
-        const savedStep = Number(sessionStorage.getItem('importStep') || 0);
-        return savedStep >= 0 && savedStep < 5 ? savedStep : 0;
-    });
+    const [userId, setUserId] = useState(null);
+    const [browser, setBrowser] = useState('');
+    const [step, setStep] = useState(0);
     const [selectedFile, setSelectedFile] = useState(null);
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState('');
@@ -40,13 +39,73 @@ function ImportHistory() {
     const fileInputRef = useRef(null);
 
     useEffect(() => {
-        sessionStorage.setItem('importBrowser', browser);
-    }, [browser]);
+        let cancelled = false;
+
+        const loadAccountImportState = async () => {
+            try {
+                const profile = await getUserProfile();
+
+                if (cancelled) return;
+
+                if (profile?.id === undefined || profile?.id === null) {
+                    throw new Error('Account ID is missing.');
+                }
+
+                const accountId = String(profile.id);
+                const savedBrowser = sessionStorage.getItem(`importBrowser:${accountId}`) || '';
+                const savedStep = Number(sessionStorage.getItem(`importStep:${accountId}`) || 0);
+                const savedResult = sessionStorage.getItem(`importResult:${accountId}`);
+
+                let parsedResult = null;
+
+                if (savedResult) {
+                    try {
+                        parsedResult = JSON.parse(savedResult);
+                    } catch {
+                        sessionStorage.removeItem(`importResult:${accountId}`);
+                    }
+                }
+
+                sessionStorage.removeItem('importBrowser');
+                sessionStorage.removeItem('importStep');
+                sessionStorage.removeItem('importResult');
+
+                setBrowser(savedBrowser);
+                setStep(Number.isInteger(savedStep) && savedStep >= 0 && savedStep <= 5 ? savedStep : 0);
+                setResult(parsedResult);
+                setUserId(accountId);
+            } catch (loadError) {
+                if (!cancelled) {
+                    setError(loadError.response?.data?.message || 'Unable to verify your account. Please sign in again.');
+                }
+            }
+        };
+
+        loadAccountImportState();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     useEffect(() => {
-        sessionStorage.setItem('importStep', String(step));
-    }, [step]);
+        if (userId === null) return;
+        const key = `importBrowser:${userId}`;
+        if (browser) sessionStorage.setItem(key, browser);
+        else sessionStorage.removeItem(key);
+    }, [browser, userId]);
 
+    useEffect(() => {
+        if (userId === null) return;
+        sessionStorage.setItem(`importStep:${userId}`, String(step));
+    }, [step, userId]);
+
+    useEffect(() => {
+        if (userId === null) return;
+        const key = `importResult:${userId}`;
+        if (result !== null) sessionStorage.setItem(key, JSON.stringify(result));
+        else sessionStorage.removeItem(key);
+    }, [result, userId]);
     const selectBrowser = (value) => {
         setBrowser(value);
         setError('');
@@ -85,6 +144,11 @@ function ImportHistory() {
         event.preventDefault();
 
         if (!selectedFile || uploading) {
+            return;
+        }
+
+        if (userId === null) {
+            setError('Unable to verify your account. Please wait or sign in again.');
             return;
         }
 
@@ -200,36 +264,73 @@ function ImportHistory() {
                 {step === 1 && (
                     <div>
                         <span className="import-eyebrow">Step 2</span>
-                        <h2>Find a history export tool</h2>
-                        <p className="import-lead">
-                            No extension is recommended here because listings and features have not been independently verified.
-                            Search the official {storeName} and check the listing and permissions before choosing a tool:
-                        </p>
-                        <ul className="import-check-list">
-                            <li><CheckCircle size={17} /> confirms it can export browser history</li>
-                            <li><CheckCircle size={17} /> confirms CSV export is available</li>
-                            <li><CheckCircle size={17} /> confirms the CSV includes URLs and visit timestamps</li>
-                            <li><CheckCircle size={17} /> review requested permissions and install only if comfortable with them</li>
-                        </ul>
-                        <a
-                            className="store-link"
-                            href={STORE_LINKS[browser]}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            <ExternalLink size={18} />
-                            Search official {storeName}
-                        </a>
+
+                        {browser === 'chrome' ? (
+                            <>
+                                <h2>Install the Recommended Chrome Extension</h2>
+                                <p className="import-lead">
+                                    Use Quick Chrome History Export to export your Chrome browsing history as a CSV file for DigitalTrace.
+                                </p>
+
+                                <div className="import-check-list">
+                                    <p><CheckCircle size={17} /> Website URL</p>
+                                    <p><CheckCircle size={17} /> Visit date and time</p>
+                                    <p><CheckCircle size={17} /> Page title</p>
+                                    <p><CheckCircle size={17} /> Visit count and typed count</p>
+                                    <p><CheckCircle size={17} /> Transition type</p>
+                                </div>
+
+                                <a
+                                    className="store-link"
+                                    href="https://chromewebstore.google.com/detail/quick-chrome-history-expo/acjbkgbpefalkaebgodhnbdgjbignonj"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <Download size={18} />
+                                    Download Quick Chrome History Export
+                                    <ExternalLink size={16} />
+                                </a>
+
+                                <ol className="import-instructions">
+                                    <li><strong>Open the official link.</strong><span>Visit the extension's Chrome Web Store page.</span></li>
+                                    <li><strong>Review the listing.</strong><span>Check the extension name, publisher, permissions, and privacy information.</span></li>
+                                    <li><strong>Install the extension.</strong><span>Click Add to Chrome if you are comfortable with the requested permissions.</span></li>
+                                    <li><strong>Continue to Step 3.</strong><span>Next, you will configure the extension and export your browsing history.</span></li>
+                                </ol>
+                            </>
+                        ) : (
+                            <>
+                                <h2>Find a history export tool</h2>
+                                <p className="import-lead">
+                                    Search the official {storeName} and check the listing and permissions before choosing a tool:
+                                </p>
+                                <ul className="import-check-list">
+                                    <li><CheckCircle size={17} /> confirms it can export browser history</li>
+                                    <li><CheckCircle size={17} /> confirms CSV export is available</li>
+                                    <li><CheckCircle size={17} /> confirms the CSV includes URLs and visit timestamps</li>
+                                    <li><CheckCircle size={17} /> review requested permissions and install only if comfortable with them</li>
+                                </ul>
+                                <a
+                                    className="store-link"
+                                    href={STORE_LINKS[browser]}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <ExternalLink size={18} />
+                                    Search official {storeName}
+                                </a>
+                            </>
+                        )}
+
                         <div className="privacy-callout">
                             <ShieldCheck size={20} />
                             <div>
                                 <strong>Review before installing</strong>
-                                <p>Browsing history can contain sensitive personal activity. Install only from the official store and review the publisher, reviews, and permissions.</p>
+                                <p>Browsing history can contain sensitive personal activity. Review the publisher, permissions, and privacy information before installing an extension.</p>
                             </div>
                         </div>
                     </div>
                 )}
-
                 {step === 2 && (
                     <div>
                         <span className="import-eyebrow">Step 3</span>
@@ -243,7 +344,7 @@ function ImportHistory() {
                         </ol>
                         <div className="toolbar-illustration" aria-label="Generic browser toolbar illustration">
                             <span className="toolbar-window">Aa</span>
-                            <span className="toolbar-puzzle">•••</span>
+                            <span className="toolbar-puzzle">Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢</span>
                             <span className="toolbar-extension">Extension</span>
                         </div>
                     </div>
@@ -274,7 +375,7 @@ function ImportHistory() {
                     <form onSubmit={uploadFile}>
                         <span className="import-eyebrow">Step 5</span>
                         <h2>Upload to DigitalTrace</h2>
-                        <p className="import-lead">CSV only · maximum 4 MB · maximum 50,000 rows</p>
+                        <p className="import-lead">CSV only Ã‚Â· maximum 4 MB Ã‚Â· maximum 50,000 rows</p>
 
                         <div
                             className="import-dropzone"

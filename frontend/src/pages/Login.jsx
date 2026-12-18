@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 import { loginUser } from '../services/authService';
+import { announceAuthChange } from '../services/api';
 
 function Login() {
     const navigate = useNavigate();
@@ -84,6 +85,7 @@ function Login() {
 
             localStorage.removeItem('token');
             sessionStorage.setItem('token', response.token);
+            announceAuthChange();
 
             navigate('/', { replace: true });
         } catch (err) {
