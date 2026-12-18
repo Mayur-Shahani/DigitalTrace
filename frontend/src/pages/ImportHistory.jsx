@@ -411,8 +411,18 @@ function ImportHistory() {
                 {step === 4 && (
                     <form onSubmit={uploadFile}>
                         <span className="import-eyebrow">Step 5</span>
-                        <h2>Upload to DigitalTrace</h2>
-                        <p className="import-lead">CSV only Ã‚Â· maximum 4 MB Ã‚Â· maximum 50,000 rows</p>
+                        <h2>Upload Your CSV to DigitalTrace</h2>
+                        <p className="import-lead">CSV only - maximum 4 MB - maximum 50,000 rows</p>
+                        <div className="csv-format-note">
+                            <strong>Before uploading</strong>
+                            <ol>
+                                <li>Select the CSV file downloaded in Step 4.</li>
+                                <li>Make sure it contains a URL column and either a Visit Time column or both Date and Time columns. Title and Visit Count are optional.</li>
+                                <li>Make sure the file is no larger than 4 MB.</li>
+                                <li>Click Upload and Analyze and wait for processing to finish.</li>
+                                <li>Review your import summary. If an error appears, follow the displayed instructions.</li>
+                            </ol>
+                        </div>
 
                         <div
                             className="import-dropzone"
