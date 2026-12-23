@@ -202,7 +202,26 @@ The extension exports browser-history information into CSV format.
 | Date | Required when using a separate Date and Time format |
 | Time | Required when using a separate Date and Time format |
 | Title | Optional |
-| Visit Count | Optional |
+| visit_id | Required for verified individual-visit analytics |
+| record_type | `visit_event` for one row per actual visit |
+| referring_visit_id | Optional |
+| transition | Optional |
+| Visit Count | Legacy aggregate files only |
+
+### Accurate individual-visit format
+
+```csv
+url,title,visit_time,visit_id,referring_visit_id,transition,record_type
+https://example.com/,Example,2026-12-23T09:00:00.000Z,101,,typed,visit_event
+https://example.com/,Example,2026-12-23T14:00:00.000Z,102,101,link,visit_event
+```
+
+The existing Quick Chrome History Export source is not in this repository.
+`extension/exporter.js` contains the compatible exporter to merge into it:
+`chrome.history.search()` finds URLs and `chrome.history.getVisits()`
+expands each URL into individual visits. Legacy aggregate CSVs remain
+supported, are marked `legacy_aggregate`, and are not assigned to hourly
+or daily buckets as if all visits happened at `last_visit_time`.
 
 Column names are normalized, and supported aliases are recognized by the CSV parser.
 
@@ -210,7 +229,7 @@ Column names are normalized, and supported aliases are recognized by the CSV par
 
 - CSV files only.
 - Maximum file size: Configured by the administrator in System Settings.
-- Maximum rows: 50,000.
+- Maximum rows: 50,000 by default (administrator-configurable).
 - Only valid HTTP and HTTPS URLs are accepted.
 - Invalid rows produce validation errors.
 - Duplicate visits are skipped and reported.

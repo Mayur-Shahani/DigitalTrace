@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DigitalTrace visit export</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; width: 300px; }
+    label, button { display: block; margin-top: 12px; }
+    button { padding: 9px 12px; width: 100%; }
+    #status { min-height: 2.5em; }
+  </style>
+</head>
+<body>
+  <h1>DigitalTrace</h1>
+  <p>Export one row per actual visit, with its real timestamp.</p>
+  <label>History range
+    <select id="range">
+      <option value="30">Last 30 days</option>
+      <option value="90">Last 90 days</option>
+      <option value="365">Last year</option>
+      <option value="0">All available history</option>
+    </select>
+  </label>
+  <button id="export" type="button">Download individual-visit CSV</button>
+  <p id="status" role="status"></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

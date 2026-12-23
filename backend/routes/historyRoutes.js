@@ -68,6 +68,8 @@ router.get('/', authMiddleware, async (req, res) => {
                 bh.page_title,
                 bh.visit_time,
                 bh.visit_count,
+                bh.record_type,
+                bh.source_visit_id,
                 d.hostname,
                 u.name AS uploader_name,
                 wc.category_name
@@ -113,6 +115,7 @@ router.get('/uploads', authMiddleware, async (req, res) => {
         const result = await db.query(
             `SELECT uf.id, uf.file_name, uf.file_type, uf.upload_date, uf.status,
                     uf.row_count, uf.visit_count, uf.duplicate_count,
+                    uf.import_format, uf.visit_event_count, uf.legacy_aggregate_count,
                     u.name AS uploader_name,
                     (uf.user_id = $1) AS can_delete
              FROM uploaded_files uf
@@ -203,7 +206,21 @@ router.post(
 
         try {
             const settings = await getSystemSettings();
-            const { records } = await parseHistoryCsv(req.file.buffer, settings.maxUploadRows);
+            const parsedCsv = await parseHistoryCsv(req.file.buffer, settings.maxUploadRows);
+            const { records } = parsedCsv;
+
+            // Collapse exact duplicates inside one file before inserting.
+            // Individual events dedupe by Chrome visit_id; legacy rows by
+            // URL + their single recorded timestamp.
+            const uniqueRecords = [];
+            const seenDedupeKeys = new Set();
+            for (const record of records) {
+                if (!seenDedupeKeys.has(record.dedupeKey)) {
+                    seenDedupeKeys.add(record.dedupeKey);
+                    uniqueRecords.push(record);
+                }
+            }
+            const inFileDuplicates = records.length - uniqueRecords.length;
 
             const client = await db.connect();
 
@@ -230,7 +247,7 @@ router.post(
 
                 const uniqueHostnamesMap = new Map();
 
-                for (const record of records) {
+                for (const record of uniqueRecords) {
                     const hostname = getHostname(record.websiteUrl);
                     if (hostname && !uniqueHostnamesMap.has(hostname)) {
                         const categoryName = getWebsiteCategory(record.websiteUrl);
@@ -276,7 +293,7 @@ router.post(
 
                 const prepared = [];
 
-                for (const record of records) {
+                for (const record of uniqueRecords) {
                     const hostname = getHostname(record.websiteUrl);
                     let domainId = null;
 
@@ -292,6 +309,8 @@ router.post(
 
                 let insertedRecords = 0;
                 let insertedVisits = 0;
+                let insertedVisitEvents = 0;
+                let insertedLegacyAggregates = 0;
 
                 const CHUNK_SIZE = 500;
 
@@ -301,9 +320,9 @@ router.post(
                     const values = [];
 
                     chunk.forEach((record, index) => {
-                        const base = index * 7;
+                        const base = index * 12;
                         placeholders.push(
-                            `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`
+                            `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12})`
                         );
                         values.push(
                             uploadId,
@@ -312,16 +331,22 @@ router.post(
                             record.websiteUrl,
                             record.pageTitle,
                             record.visitTime,
-                            record.visitCount
+                            record.visitCount,
+                            record.recordType,
+                            record.sourceVisitId,
+                            record.referringVisitId,
+                            record.transition,
+                            record.dedupeKey
                         );
                     });
 
                     const insertResult = await client.query(
                         `INSERT INTO browser_history
-                            (upload_id, user_id, domain_id, website_url, page_title, visit_time, visit_count)
+                            (upload_id, user_id, domain_id, website_url, page_title, visit_time, visit_count,
+                             record_type, source_visit_id, referring_visit_id, transition, dedupe_key)
                          VALUES ${placeholders.join(', ')}
-                         ON CONFLICT (user_id, website_url, visit_time) DO NOTHING
-                         RETURNING visit_count`,
+                         ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+                         RETURNING visit_count, record_type`,
                         values
                     );
 
@@ -330,9 +355,15 @@ router.post(
                         (sum, row) => sum + row.visit_count,
                         0
                     );
+                    insertedVisitEvents += insertResult.rows.filter(
+                        (row) => row.record_type === 'visit_event'
+                    ).length;
+                    insertedLegacyAggregates += insertResult.rows.filter(
+                        (row) => row.record_type !== 'visit_event'
+                    ).length;
                 }
 
-                const duplicateCount = records.length - insertedRecords;
+                const duplicateCount = inFileDuplicates + (uniqueRecords.length - insertedRecords);
                 const status = insertedRecords === 0 ? 'No new records' : 'Completed';
 
                 await client.query(
@@ -340,9 +371,22 @@ router.post(
                      SET row_count = $1,
                          visit_count = $2,
                          duplicate_count = $3,
-                         status = $4
-                     WHERE id = $5`,
-                    [records.length, insertedVisits, duplicateCount, status, uploadId]
+                         status = $4,
+                         import_format = $5,
+                         visit_event_count = $6,
+                         legacy_aggregate_count = $7
+                     WHERE id = $8 AND user_id = $9`,
+                    [
+                        records.length,
+                        insertedVisits,
+                        duplicateCount,
+                        status,
+                        parsedCsv.format,
+                        insertedVisitEvents,
+                        insertedLegacyAggregates,
+                        uploadId,
+                        req.user.id
+                    ]
                 );
 
                 await client.query('COMMIT');
@@ -355,7 +399,13 @@ router.post(
                     total_records: records.length,
                     imported_records: insertedRecords,
                     duplicates: duplicateCount,
-                    total_visits: insertedVisits
+                    total_visits: insertedVisits,
+                    import_format: parsedCsv.format,
+                    imported_visit_events: insertedVisitEvents,
+                    imported_legacy_aggregates: insertedLegacyAggregates,
+                    timestamp_accuracy: parsedCsv.format === 'visit_event'
+                        ? 'individual_visit_events'
+                        : 'legacy_aggregates_have_unknown_individual_timestamps'
                 });
 
             } catch (error) {

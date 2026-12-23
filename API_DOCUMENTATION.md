@@ -318,7 +318,7 @@ const response = await api.post('/history/upload', formData, {
   2. `backend/services/csvParser.js` detects headers, parses timestamps, validates URLs and collects row errors.
   3. Transaction starts.
   4. Each hostname is inserted into `domains` with `ON CONFLICT (hostname) DO UPDATE`.
-  5. History rows are inserted in chunks with `ON CONFLICT (user_id, website_url, visit_time) DO NOTHING`, so duplicates are skipped.
+  5. History rows are inserted in chunks with `ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`, so duplicates are skipped.
   6. `uploaded_files` is updated with row, visit and duplicate counts.
   7. Commit.
 - **SQL (core):**
@@ -331,10 +331,12 @@ DO UPDATE SET category_id = COALESCE(domains.category_id, EXCLUDED.category_id)
 RETURNING id;
 
 INSERT INTO browser_history
-    (upload_id, user_id, domain_id, website_url, page_title, visit_time, visit_count)
+    (upload_id, user_id, domain_id, website_url, page_title, visit_time,
+     visit_count, record_type, source_visit_id, referring_visit_id,
+     transition, dedupe_key)
 VALUES (...)
-ON CONFLICT (user_id, website_url, visit_time) DO NOTHING
-RETURNING visit_count;
+ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+RETURNING visit_count, record_type;
 ```
 
 - **Response:**
@@ -346,7 +348,11 @@ RETURNING visit_count;
   "total_records": 320,
   "imported_records": 320,
   "duplicates": 0,
-  "total_visits": 320
+  "total_visits": 320,
+  "import_format": "visit_event",
+  "imported_visit_events": 320,
+  "imported_legacy_aggregates": 0,
+  "timestamp_accuracy": "individual_visit_events"
 }
 ```
 
@@ -377,6 +383,15 @@ DELETE FROM uploaded_files WHERE id = $1;
 ## 5. Analytics endpoints
 
 Analytics endpoints accept `startDate` and `endDate` (`YYYY-MM-DD`). Browsing-history queries are restricted to the authenticated user through `req.user.id`, in addition to the requested date range.
+
+**Timestamp accuracy:** rows with `record_type='visit_event'` are individual
+visits with a verified timestamp. Legacy aggregate rows are preserved and
+reported through `legacy_visit_count` / `legacy_recorded_visits`, but their
+`visit_count` is never assigned to the hour/day/week/month of their single
+recorded `last_visit_time`. Therefore `/activity`, `/hourly` and
+`/hourly-websites` return `total_visits` for individual events only, plus
+the separate legacy fields. Summary/category/website/domain totals remain
+recorded totals and include an accurate/legacy breakdown.
 
 ### GET `/analytics/summary`
 
@@ -443,7 +458,8 @@ ORDER BY total_visits DESC;
 
 ```sql
 SELECT to_char(date_trunc($1::text, bh.visit_time), 'YYYY-MM-DD') AS bucket,
-       COALESCE(SUM(bh.visit_count), 0) AS total_visits
+       COALESCE(SUM(CASE WHEN bh.record_type = 'visit_event' THEN 1 ELSE 0 END), 0) AS total_visits,
+       COALESCE(SUM(CASE WHEN bh.record_type = 'legacy_aggregate' THEN bh.visit_count ELSE 0 END), 0) AS legacy_recorded_visits
 FROM browser_history bh
 GROUP BY 1
 ORDER BY 1;

@@ -179,7 +179,7 @@ export function ActivityLineChart({
             });
         }),
         datasets: [{
-            label: 'Website Visits',
+            label: 'Individual Website Visits',
             data: chartValues.values,
             borderColor: '#3B82F6',
             backgroundColor: 'rgba(59, 130, 246, 0.15)',
@@ -205,7 +205,7 @@ export function ActivityLineChart({
                 ...getChartOptions(theme, chartValues.scaleFactor).plugins.tooltip,
                 callbacks: {
                     label: (context) =>
-                        `Website Visits: ${formatVisitCount(activity[context.dataIndex].total_visits)}`
+                        `Individual visits: ${formatVisitCount(activity[context.dataIndex].total_visits)} (legacy recorded separately: ${formatVisitCount(activity[context.dataIndex].legacy_recorded_visits || 0)})`
                 }
             }
         },
@@ -378,7 +378,7 @@ export function HourlyBarChart({
             return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
         }),
         datasets: [{
-            label: 'Recorded Visit Counts',
+            label: 'Individual Visits',
             data: chartValues.values,
             backgroundColor: '#2563EB',
             hoverBackgroundColor: '#60A5FA',
@@ -403,7 +403,7 @@ export function HourlyBarChart({
                         return `Time: ${context[0].label}`;
                     },
                     label: (context) => {
-                        return `Recorded Visit Counts: ${formatVisitCount(hourly[context.dataIndex].total_visits)}`;
+                        return `Individual visits: ${formatVisitCount(hourly[context.dataIndex].total_visits)} (legacy excluded: ${formatVisitCount(hourly[context.dataIndex].legacy_recorded_visits || 0)})`;
                     },
                     afterBody: (context) => {
                         const selectedHour = Number(
