@@ -458,6 +458,7 @@ ORDER BY total_visits DESC;
 
 ```sql
 SELECT to_char(date_trunc($1::text, bh.visit_time), 'YYYY-MM-DD') AS bucket,
+       COUNT(*)::int AS record_count,
        COALESCE(SUM(CASE WHEN bh.record_type = 'visit_event' THEN 1 ELSE 0 END), 0) AS total_visits,
        COALESCE(SUM(CASE WHEN bh.record_type = 'legacy_aggregate' THEN bh.visit_count ELSE 0 END), 0) AS legacy_recorded_visits
 FROM browser_history bh
@@ -465,18 +466,20 @@ GROUP BY 1
 ORDER BY 1;
 ```
 
-- **Response:** `{ "period": "weekly", "buckets": [{ "bucket": "2026-11-09", "total_visits": "134" }] }`.
+- **Response:** `{ "period": "weekly", "buckets": [{ "bucket": "2026-11-09", "record_count": 12, "total_visits": 10, "legacy_recorded_visits": 400 }] }`.
+- **Meaning:** `total_visits` counts only individual visit events in the bucket. It is deliberately NOT `SUM(visit_count)`: a legacy record's lifetime total did not all happen in its last-visit day/week/month, so legacy totals are reported separately as `legacy_recorded_visits`. `record_count` is the number of imported rows in the bucket.
 
 ### GET `/analytics/hourly`
 
-- **Purpose:** hour-of-day distribution.
-- **SQL:** `EXTRACT(HOUR FROM bh.visit_time)::int`, grouped and ordered.
-- **Response:** `[{ "activity_hour": 0, "total_visits": "3" }]`.
+- **Purpose:** individual visits per hour of day.
+- **SQL:** `generate_series(0, 23)` left-joined to records on `EXTRACT(HOUR FROM bh.visit_time)::int`, so all 24 hours are always returned, zero-filled.
+- **Response:** `[{ "activity_hour": 0, "record_count": 3, "total_visits": 2, "legacy_recorded_visits": 4135 }, ...]` (24 rows).
+- **Meaning:** each bar counts individual visit events in that hour. Legacy aggregate lifetime totals are excluded from `total_visits` and shown separately.
 
 ### GET `/analytics/hourly-websites`
 
 - **Purpose:** tooltip detail for the hourly chart.
-- **SQL:** groups by hour and hostname; the frontend filters by the hovered hour.
+- **SQL:** groups by hour and hostname; `total_visits` counts individual visit events, `record_count` counts imported rows, legacy totals separate. The frontend filters by the hovered hour.
 
 ### GET `/analytics/recent?limit=5`
 

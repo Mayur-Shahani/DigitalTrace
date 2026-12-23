@@ -32,6 +32,7 @@ ChartJS.register(
     Title
 );
 
+
 const getChartScaleTitle = (theme, scaleFactor) => ({
     display: scaleFactor > 1n,
     text: [
@@ -145,7 +146,7 @@ export function ActivityLineChart({
     period = 'daily'
 }) {
     const chartValues = scaleVisitCountsForChart(
-        activity.map(item => item.total_visits)
+        activity.map(item => item.total_visits ?? 0)
     );
     const data = {
         labels: activity.map(item => {
@@ -364,11 +365,15 @@ export function HourlyBarChart({
     hourlyWebsites = [],
     theme = 'dark'
 }) {
+    const byHour = new Map(hourly.map(item => [Number(item.activity_hour), item]));
+    const hourly24 = Array.from({ length: 24 }, (_, hour) =>
+        byHour.get(hour) || { activity_hour: hour, record_count: 0, total_visits: 0, legacy_recorded_visits: 0 }
+    );
     const chartValues = scaleVisitCountsForChart(
-        hourly.map(item => item.total_visits)
+        hourly24.map(item => item.total_visits ?? 0)
     );
     const data = {
-        labels: hourly.map(item => {
+        labels: hourly24.map(item => {
             const hour = Number(item.activity_hour);
 
             if (Number.isNaN(hour)) {
@@ -403,11 +408,11 @@ export function HourlyBarChart({
                         return `Time: ${context[0].label}`;
                     },
                     label: (context) => {
-                        return `Individual visits: ${formatVisitCount(hourly[context.dataIndex].total_visits)} (legacy excluded: ${formatVisitCount(hourly[context.dataIndex].legacy_recorded_visits || 0)})`;
+                        return `Individual visits: ${formatVisitCount(hourly24[context.dataIndex].total_visits || 0)} (legacy excluded: ${formatVisitCount(hourly24[context.dataIndex].legacy_recorded_visits || 0)})`;
                     },
                     afterBody: (context) => {
                         const selectedHour = Number(
-                            hourly[context[0].dataIndex]?.activity_hour
+                            hourly24[context[0].dataIndex]?.activity_hour
                         );
 
                         const websitesAtHour = hourlyWebsites.filter(
@@ -420,7 +425,7 @@ export function HourlyBarChart({
 
                         return [
                             '',
-                            'Websites:',
+                            'Websites (individual visits this hour):',
                             ...websitesAtHour.map(item => {
                                 let websiteName = item.website_url;
 
@@ -432,7 +437,7 @@ export function HourlyBarChart({
                                     // Keep original URL if invalid.
                                 }
 
-                                return `${websiteName}: ${formatVisitCount(item.total_visits)} visits`;
+                                return `${websiteName}: ${formatVisitCount(item.total_visits || 0)} individual visits`;
                             })
                         ];
                     }

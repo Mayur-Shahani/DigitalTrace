@@ -231,7 +231,7 @@ function createFakeDatabase() {
         const totals = new Map();
         for (const row of rows) {
             const key = getKey(row);
-            totals.set(key, (totals.get(key) || 0) + Number(row.visit_count));
+            totals.set(key, (totals.get(key) || 0) + 1);
         }
         return totals;
     }
@@ -298,7 +298,7 @@ function createFakeDatabase() {
             nextQueryError = null;
             return Promise.reject(error);
         }
-        if (/FROM browser_history bh/i.test(normalizedSql)) {
+        if (/(?:FROM|JOIN) browser_history bh/i.test(normalizedSql)) {
             const ownerId = assertHistoryOwner(normalizedSql, values);
             const rows = filterHistory(normalizedSql, values, ownerId);
 
@@ -318,7 +318,11 @@ function createFakeDatabase() {
                 }
                 const buckets = [...grouped.entries()]
                     .sort(([left], [right]) => left.localeCompare(right))
-                    .map(([bucket, bucketRows]) => ({ bucket, ...timeBreakdown(bucketRows) }));
+                    .map(([bucket, bucketRows]) => ({
+                        bucket,
+                        record_count: bucketRows.length,
+                        ...timeBreakdown(bucketRows)
+                    }));
                 return Promise.resolve(result(buckets));
             }
 
@@ -337,12 +341,13 @@ function createFakeDatabase() {
                                 return {
                                     activity_hour: Number(hour),
                                     website_url,
+                                    record_count: groupedRows.length,
                                     ...timeBreakdown(groupedRows)
                                 };
                             })
                             .sort((left, right) =>
                                 left.activity_hour - right.activity_hour ||
-                                right.total_visits - left.total_visits
+                                right.record_count - left.record_count
                             )
                     ));
                 }
@@ -353,12 +358,14 @@ function createFakeDatabase() {
                     grouped.set(hour, [...(grouped.get(hour) || []), row]);
                 }
                 return Promise.resolve(result(
-                    [...grouped.entries()]
-                        .sort(([left], [right]) => left - right)
-                        .map(([activity_hour, groupedRows]) => ({
+                    Array.from({ length: 24 }, (_, activity_hour) => {
+                        const groupedRows = grouped.get(activity_hour) || [];
+                        return {
                             activity_hour,
+                            record_count: groupedRows.length,
                             ...timeBreakdown(groupedRows)
-                        }))
+                        };
+                    })
                 ));
             }
 
@@ -876,7 +883,7 @@ async function requestApi(route, options = {}) {
 
 function assertHistoryCallsBelongTo(user, calls) {
     const historyCalls = calls.filter((call) =>
-        /FROM browser_history bh/i.test(call.sql)
+        /(?:FROM|JOIN) browser_history bh/i.test(call.sql)
     );
     assert.ok(historyCalls.length > 0, 'Expected a browser_history query');
 
@@ -955,6 +962,35 @@ test('all eight analytics endpoints isolate both authenticated users', async (t)
                         '2025-04-11',
                         'week'
                     ]);
+                }
+
+                if (endpoint === '/hourly') {
+                    assert.equal(body.length, 24);
+                    assert.deepEqual(
+                        body.map((row) => row.activity_hour),
+                        Array.from({ length: 24 }, (_, hour) => hour)
+                    );
+                    // All 24 hours, zero-filled. Lifetime visit_count must
+                    // not land in the last-visit hour as total_visits.
+                    assert.equal(
+                        body.reduce((sum, row) => sum + row.record_count, 0),
+                        2
+                    );
+                    const hourlyCall = calls.find((call) =>
+                        /generate_series\(0, 23\)/i.test(call.sql)
+                    );
+                    assert.ok(hourlyCall);
+                    assert.match(hourlyCall.sql, /record_type = 'visit_event'/i);
+                }
+
+                if (endpoint === '/activity') {
+                    assert.equal(
+                        body.buckets.reduce(
+                            (sum, row) => sum + row.record_count,
+                            0
+                        ),
+                        2
+                    );
                 }
 
                 if (endpoint === '/recent') {

@@ -197,7 +197,7 @@ function Analytics() {
             value: formattedActiveBucket,
             icon: CalendarDays,
             description: mostActiveBucket
-                ? `${formatVisitCount(mostActiveBucket.total_visits)} visits in this period`
+                ? `${formatVisitCount(mostActiveBucket.total_visits)} individual visits in this period`
                 : 'No activity recorded'
         }
     ];
@@ -393,7 +393,7 @@ function Analytics() {
                         <div className="panel-header">
                             <div>
                                 <h3>Individual Visits by Hour</h3>
-                                <p>Legacy aggregate imports are excluded because their individual visit times are unknown.</p>
+                                <p>All 24 hours shown. Legacy aggregate imports are excluded because their individual visit times are unknown. Hover for websites.</p>
                             </div>
                         </div>
 

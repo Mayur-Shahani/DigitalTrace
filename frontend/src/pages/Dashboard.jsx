@@ -399,7 +399,7 @@ function Dashboard() {
                     <div className="panel-header">
                         <div>
                             <h3>Browsing Activity</h3>
-                            <p>Website visits by {period.replace('ly', '')}</p>
+                            <p>URL records by last recorded visit, by {period.replace('ly', '')}</p>
                         </div>
 
                         <div className="period-toggle" role="group" aria-label="Activity period">
@@ -479,7 +479,7 @@ function Dashboard() {
                     <div className="panel-header">
                         <div>
                             <h3>Individual Visits by Hour</h3>
-                            <p>Only visits with a verified individual timestamp are counted here. Legacy aggregate imports are excluded from hourly totals.</p>
+                            <p>All 24 hours shown. Only visits with a verified individual timestamp are counted here; legacy aggregate imports are excluded. Hover for websites.</p>
                         </div>
                     </div>
 
