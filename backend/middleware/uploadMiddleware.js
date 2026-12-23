@@ -25,13 +25,31 @@ const fileFilter = (req, file, cb) => {
     }
 };
 
-const upload = multer({
-    storage: storage,
-    fileFilter: fileFilter,
-    limits: {
-        fileSize: 4 * 1024 * 1024,
-        files: 1
-    }
-});
+function single(field) {
+    return async (req, res, next) => {
+        try {
+            const { getSystemSettings } = require('../services/systemSettingsService');
+            const settings = await getSystemSettings();
 
-module.exports = upload;
+            const middleware = multer({
+                storage,
+                fileFilter,
+                limits: {
+                    fileSize: settings.maxUploadSizeMb * 1024 * 1024,
+                    files: 1
+                }
+            }).single(field);
+
+            middleware(req, res, (error) => {
+                if (error && error.code === 'LIMIT_FILE_SIZE') {
+                    error.uploadLimitMb = settings.maxUploadSizeMb;
+                }
+                next(error);
+            });
+        } catch (error) {
+            next(error);
+        }
+    };
+}
+
+module.exports = { single };

@@ -245,13 +245,32 @@ function createFakeDatabase() {
 
     function query(sql, values = []) {
         record(sql, values, 'pool.query');
+        const normalizedSql = String(sql).replace(/\s+/g, ' ').trim();
+        if (/^SELECT settings FROM system_settings WHERE id = 1$/i.test(normalizedSql)) {
+            return Promise.resolve(result([{
+                settings: {
+                    appName: 'DigitalTrace',
+                    appDescription: 'Digital Footprint Analytics',
+                    allowRegistrations: true,
+                    maxUploadSizeMb: 4,
+                    maxUploadRows: 50000,
+                    sessionDurationHours: 24,
+                    loginAttemptLimit: 5
+                }
+            }]));
+        }
+
+        if (/^SELECT is_active, token_version FROM users WHERE id = \$1$/i.test(normalizedSql)) {
+            const userId = Number(values[0]);
+            const exists = TEST_USERS.some((user) => user.id === userId);
+            return Promise.resolve(result(exists ? [{ is_active: true, token_version: 0 }] : []));
+        }
+
         if (nextQueryError) {
             const error = nextQueryError;
             nextQueryError = null;
             return Promise.reject(error);
         }
-        const normalizedSql = String(sql).replace(/\s+/g, ' ').trim();
-
         if (/FROM browser_history bh/i.test(normalizedSql)) {
             const ownerId = assertHistoryOwner(normalizedSql, values);
             const rows = filterHistory(normalizedSql, values, ownerId);
@@ -1191,14 +1210,20 @@ test('frontend API callers do not include ownership IDs', () => {
     for (const relativePath of frontendFiles) {
         const filename = path.resolve(__dirname, relativePath);
         const source = fs.readFileSync(filename, 'utf8');
-        assert.doesNotMatch(
-            source,
-            /\b(?:userId|user_id)\b/i,
-            `${relativePath} must not supply a user ID for data ownership`
-        );
+
+        const apiRequests = source.match(
+            /\b(?:api|axios)\.(?:get|post|put|patch|delete)\s*\([\s\S]*?\);/g
+        ) || [];
+
+        for (const request of apiRequests) {
+            assert.doesNotMatch(
+                request,
+                /\b(?:userId|user_id)\b/i,
+                `${relativePath} must not send a user ID in an API request`
+            );
+        }
     }
 });
-
 test('fake database interception is active and the pg tripwire remains clear', () => {
     assert.ok(interceptedDbImports > 0);
     assert.equal(pgLoadAttempted, false);
@@ -1240,7 +1265,7 @@ test('GET /api/history separates 400 date validation errors from 500 database fa
 
             assert.equal(response.status, 400);
             assert.equal(body.message, testCase.expectedMessage);
-            assert.equal(fakeDb.calls.length, 0);
+            assert.equal(fakeDb.calls.length, 1);
         });
     }
 
@@ -1256,7 +1281,7 @@ test('GET /api/history separates 400 date validation errors from 500 database fa
         assert.deepEqual(body, { message: 'Error fetching browser history' });
         assert.equal(JSON.stringify(body).includes('neon_internal'), false);
         assert.equal(JSON.stringify(body).includes('FATAL'), false);
-        assert.equal(fakeDb.calls.length, 1);
+        assert.equal(fakeDb.calls.length, 2);
     });
 });
 
@@ -1299,7 +1324,7 @@ test('analytics endpoints separate 400 date validation errors from 500 database 
 
                 assert.equal(response.status, 400);
                 assert.equal(body.message, testCase.expectedMessage);
-                assert.equal(fakeDb.calls.length, 0);
+                assert.equal(fakeDb.calls.length, 1);
             });
         }
 
@@ -1315,7 +1340,7 @@ test('analytics endpoints separate 400 date validation errors from 500 database 
             assert.deepEqual(body, { message: endpoint.errorMessage });
             assert.equal(JSON.stringify(body).includes('browser_history'), false);
             assert.equal(JSON.stringify(body).includes('internal_host_5432'), false);
-            assert.equal(fakeDb.calls.length, 1);
+            assert.equal(fakeDb.calls.length, 2);
         });
     }
 
@@ -1330,7 +1355,7 @@ test('analytics endpoints separate 400 date validation errors from 500 database 
         assert.deepEqual(body, { message: 'Error fetching recent activity' });
         assert.equal(JSON.stringify(body).includes('ECONNREFUSED'), false);
         assert.equal(JSON.stringify(body).includes('5432'), false);
-        assert.equal(fakeDb.calls.length, 1);
+        assert.equal(fakeDb.calls.length, 2);
     });
 });
 

@@ -24,6 +24,7 @@ export function clearImportSessionStorage() {
 export function clearAuthSession() {
     localStorage.removeItem('token');
     sessionStorage.removeItem('token');
+    sessionStorage.removeItem('userId');
     clearImportSessionStorage();
 }
 

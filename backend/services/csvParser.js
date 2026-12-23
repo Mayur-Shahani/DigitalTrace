@@ -358,7 +358,7 @@ function readCell(row, header) {
  * @returns {Promise<{records: Array, rowCount: number, headers: string[], columns: object}>}
  * @throws {CsvValidationError}
  */
-async function parseHistoryCsv(buffer) {
+async function parseHistoryCsv(buffer, maxRows = MAX_ROWS) {
     if (!buffer || buffer.length === 0) {
         throw new CsvValidationError('The uploaded CSV file is empty.');
     }
@@ -378,9 +378,9 @@ async function parseHistoryCsv(buffer) {
             .on('data', (row) => {
                 totalRows += 1;
 
-                if (totalRows > MAX_ROWS) {
+                if (totalRows > maxRows) {
                     reject(new CsvValidationError(
-                        `The CSV contains more than ${MAX_ROWS.toLocaleString()} rows. Split the export into smaller files.`
+                        `The CSV contains more than ${maxRows.toLocaleString()} rows. Split the export into smaller files.`
                     ));
                     return;
                 }

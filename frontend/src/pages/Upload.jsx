@@ -86,13 +86,6 @@ function Upload() {
             return;
         }
 
-        if (file.size > 4 * 1024 * 1024) {
-            setSelectedFile(null);
-            setError('File size must not exceed 4 MB.');
-            event.target.value = '';
-            return;
-        }
-
         setSelectedFile(file);
     };
 
@@ -129,6 +122,18 @@ function Upload() {
                 `Imported: ${response.data.imported_records} · ` +
                 `Duplicates: ${response.data.duplicates}`
             );
+
+            const feedbackUserId = sessionStorage.getItem('userId');
+            const importedRecords = Number(response.data.imported_records || 0);
+
+            if (feedbackUserId && importedRecords > 0) {
+                const feedbackKey = `digitaltrace:feedback:${feedbackUserId}`;
+                const existingStatus = localStorage.getItem(`${feedbackKey}:status`);
+
+                if (!existingStatus) {
+                    localStorage.setItem(`${feedbackKey}:eligibleAt`, String(Date.now()));
+                }
+            }
 
             setSelectedFile(null);
             event.target.reset();
@@ -221,7 +226,7 @@ function Upload() {
 
                         <strong>Choose a CSV file</strong>
 
-                        <span>Chrome/Edge CSV · Maximum size 4 MB</span>
+                        <span>Chrome/Edge CSV · Maximum size set by administrator</span>
 
                         <input
                             type="file"

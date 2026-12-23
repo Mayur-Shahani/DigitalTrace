@@ -15,6 +15,7 @@ process.env.TRUST_PROXY = '1';
 
 function createMockUserDatabase() {
     const calls = [];
+    const auditLogs = [];
     let users = [];
     let nextId = 1;
     let nextInsertError = null;
@@ -34,6 +35,9 @@ function createMockUserDatabase() {
                 name: 'Existing User',
                 email: 'existing@example.test',
                 password: initialPasswordHash,
+                role: 'USER',
+                is_active: true,
+                token_version: 0,
                 created_at: '2025-05-01T10:00:00.000Z'
             },
             {
@@ -41,10 +45,24 @@ function createMockUserDatabase() {
                 name: 'Second User',
                 email: 'second@example.test',
                 password: initialPasswordHash,
+                role: 'USER',
+                is_active: true,
+                token_version: 0,
                 created_at: '2025-05-02T11:00:00.000Z'
+            },
+            {
+                id: 3,
+                name: 'Admin User',
+                email: 'admin@example.test',
+                password: initialPasswordHash,
+                role: 'ADMIN',
+                is_active: true,
+                token_version: 0,
+                created_at: '2025-05-03T12:00:00.000Z'
             }
         ];
-        nextId = 3;
+        nextId = 4;
+        auditLogs.length = 0;
         nextInsertError = null;
         calls.length = 0;
     }
@@ -59,6 +77,19 @@ function createMockUserDatabase() {
 
     async function query(sql, values = []) {
         const normalizedSql = String(sql).replace(/\s+/g, ' ').trim();
+        if (/^SELECT settings FROM system_settings WHERE id = 1$/i.test(normalizedSql)) {
+            return Promise.resolve(result([{
+                settings: {
+                    appName: 'DigitalTrace',
+                    appDescription: 'Digital Footprint Analytics',
+                    allowRegistrations: true,
+                    maxUploadSizeMb: 4,
+                    maxUploadRows: 50000,
+                    sessionDurationHours: 24,
+                    loginAttemptLimit: 5
+                }
+            }]));
+        }
         calls.push({
             sql: normalizedSql,
             values: [...values]
@@ -66,10 +97,9 @@ function createMockUserDatabase() {
 
         if (/^SELECT id FROM users WHERE LOWER\(email\) = LOWER\(\$1\)$/i.test(normalizedSql)) {
             const targetEmail = String(values[0]).toLowerCase();
-            const matched = users
+            return result(users
                 .filter((user) => user.email.toLowerCase() === targetEmail)
-                .map((user) => ({ id: user.id }));
-            return result(matched);
+                .map((user) => ({ id: user.id })));
         }
 
         if (/^INSERT INTO users \(name, email, password\) VALUES \(\$1, \$2, \$3\)$/i.test(normalizedSql)) {
@@ -80,72 +110,89 @@ function createMockUserDatabase() {
             }
 
             const [name, email, password] = values;
+
             if (users.some((user) => user.email.toLowerCase() === String(email).toLowerCase())) {
                 const duplicateError = new Error('duplicate key value violates unique constraint "uq_users_email"');
                 duplicateError.code = '23505';
                 throw duplicateError;
             }
 
-            const newUser = {
+            users.push({
                 id: nextId++,
                 name,
                 email,
                 password,
+                role: 'USER',
+                is_active: true,
                 created_at: new Date().toISOString()
-            };
-            users.push(newUser);
+            });
+
             return { rows: [], rowCount: 1 };
         }
 
-        if (/^SELECT id, name, email, password FROM users WHERE LOWER\(email\) = LOWER\(\$1\)$/i.test(normalizedSql)) {
-            const targetEmail = String(values[0]).toLowerCase();
-            const matched = users
-                .filter((user) => user.email.toLowerCase() === targetEmail)
-                .map((user) => ({
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    password: user.password
-                }));
-            return result(matched);
-        }
-
-        if (/^SELECT id, name, email, created_at FROM users WHERE id = \$1$/i.test(normalizedSql)) {
+        if (/^SELECT is_active, token_version FROM users WHERE id = \$1$/i.test(normalizedSql)) {
             const userId = Number(values[0]);
-            const matched = users
+            return result(users
                 .filter((user) => user.id === userId)
-                .map((user) => ({
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    created_at: user.created_at
-                }));
-            return result(matched);
+                .map(({ is_active, token_version }) => ({
+                    is_active,
+                    token_version
+                })));
+        }
+        if (/^SELECT id, name, email, password, role, is_active, token_version FROM users WHERE LOWER\(email\) = LOWER\(\$1\)$/i.test(normalizedSql)) {
+            const targetEmail = String(values[0]).toLowerCase();
+            return result(users
+                .filter((user) => user.email.toLowerCase() === targetEmail)
+                .map(({ id, name, email, password, role, is_active, token_version }) => ({
+                    id, name, email, password, role, is_active, token_version
+                })));
         }
 
-        if (/^UPDATE users SET name = \$1 WHERE id = \$2 RETURNING id, name, email, created_at$/i.test(normalizedSql)) {
+        if (/^SELECT id, name, email, created_at, role, is_active FROM users WHERE id = \$1$/i.test(normalizedSql)) {
+            const userId = Number(values[0]);
+            return result(users
+                .filter((user) => user.id === userId)
+                .map(({ id, name, email, created_at, role, is_active }) => ({
+                    id, name, email, created_at, role, is_active
+                })));
+        }
+
+        if (/^UPDATE users SET name = \$1 WHERE id = \$2 RETURNING id, name, email, created_at, role, is_active$/i.test(normalizedSql)) {
             const [name, userIdValue] = values;
-            const userId = Number(userIdValue);
-            const user = users.find((candidate) => candidate.id === userId);
+            const user = users.find((candidate) => candidate.id === Number(userIdValue));
+
             if (!user) {
                 return result([]);
             }
+
             user.name = name;
-            return result([
-                {
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    created_at: user.created_at
-                }
-            ]);
+
+            return result([{
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                created_at: user.created_at,
+                role: user.role,
+                is_active: user.is_active
+            }]);
+        }
+
+        if (/^INSERT INTO admin_activity_logs \(actor_user_id, action\) VALUES \(\$1, \$2\)$/i.test(normalizedSql)) {
+            const [actorUserId, action] = values;
+            auditLogs.push({
+                actor_user_id: Number(actorUserId),
+                action,
+                target_user_id: null,
+                created_at: new Date().toISOString()
+            });
+            return { rows: [], rowCount: 1 };
         }
 
         throw new Error(`Unsupported mock DB query in userAuth.test.js: ${normalizedSql}`);
     }
-
     return {
         calls,
+        auditLogs: () => auditLogs,
         users: () => users,
         reset,
         setNextInsertError,
@@ -445,9 +492,11 @@ test('POST /api/users/login issues HS256 JWT without exposing password fields', 
     assert.deepEqual(body.user, {
         id: 1,
         name: 'Existing User',
-        email: 'existing@example.test'
+        email: 'existing@example.test',
+        role: 'USER'
     });
     assert.equal(body.user.password, undefined);
+    assert.equal(mockDb.auditLogs().length, 0);
     assert.equal(JSON.stringify(body).includes('$2'), false);
 
     const decoded = jwt.verify(body.token, TEST_JWT_SECRET, {
@@ -455,9 +504,31 @@ test('POST /api/users/login issues HS256 JWT without exposing password fields', 
     });
     assert.equal(decoded.id, 1);
     assert.equal(decoded.email, 'existing@example.test');
+    assert.equal(decoded.tokenVersion, 0);
     assert.equal(decoded.exp - decoded.iat, 86400);
 });
 
+test('POST /api/users/login records successful ADMIN login activity', async () => {
+    const response = await requestApi('/api/users/login', {
+        method: 'POST',
+        ip: nextClientIp(),
+        json: {
+            email: 'admin@example.test',
+            password: 'SeedPass123'
+        }
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.message, 'Login successful');
+    assert.equal(body.user.role, 'ADMIN');
+    assert.equal(body.user.password, undefined);
+
+    assert.equal(mockDb.auditLogs().length, 1);
+    assert.equal(mockDb.auditLogs()[0].actor_user_id, 3);
+    assert.equal(mockDb.auditLogs()[0].action, 'ADMIN_LOGIN');
+    assert.equal(mockDb.auditLogs()[0].target_user_id, null);
+});
 test('POST /api/users/login handles bad credentials, invalid inputs, and missing JWT_SECRET', async (t) => {
     await t.test('incorrect password returns 401', async () => {
         const response = await requestApi('/api/users/login', {
@@ -560,13 +631,70 @@ test('POST /api/users/login rate-limits after five attempts from the same IP', a
 });
 
 test('authMiddleware enforces HS256 tokens, rejects bad auth, and returns 500 when JWT_SECRET is missing', async (t) => {
-    await t.test('valid HS256 token is accepted', async () => {
-        const token = signToken({ id: 1, email: 'existing@example.test' });
+    await t.test('valid HS256 token with matching tokenVersion is accepted', async () => {
+        const token = signToken({
+            id: 1,
+            email: 'existing@example.test',
+            tokenVersion: 0
+        });
         const response = await requestApi('/api/users/profile', {
             token: `Bearer ${token}`
         });
 
         assert.equal(response.status, 200);
+    });
+
+    await t.test('legacy token without tokenVersion defaults to version zero', async () => {
+        const token = signToken({
+            id: 1,
+            email: 'existing@example.test'
+        });
+        const response = await requestApi('/api/users/profile', {
+            token: `Bearer ${token}`
+        });
+
+        assert.equal(response.status, 200);
+    });
+
+    await t.test('stale tokenVersion is rejected after database version increases', async () => {
+        const user = mockDb.users().find((candidate) => candidate.id === 1);
+        user.token_version = 1;
+
+        try {
+            const token = signToken({
+                id: 1,
+                email: 'existing@example.test',
+                tokenVersion: 0
+            });
+            const response = await requestApi('/api/users/profile', {
+                token: `Bearer ${token}`
+            });
+            const body = await response.json();
+
+            assert.equal(response.status, 401);
+            assert.deepEqual(body, {
+                message: 'Invalid or expired token'
+            });
+        } finally {
+            user.token_version = 0;
+        }
+    });
+
+    await t.test('non-integer tokenVersion is rejected', async () => {
+        const token = signToken({
+            id: 1,
+            email: 'existing@example.test',
+            tokenVersion: '0'
+        });
+        const response = await requestApi('/api/users/profile', {
+            token: `Bearer ${token}`
+        });
+        const body = await response.json();
+
+        assert.equal(response.status, 401);
+        assert.deepEqual(body, {
+            message: 'Invalid or expired token'
+        });
     });
 
     await t.test('missing Authorization header returns 401 with zero DB calls', async () => {
@@ -655,11 +783,14 @@ test('GET and PATCH /api/users/profile isolate users and validate inputs', async
             id: 2,
             name: 'Second User',
             email: 'second@example.test',
-            created_at: '2025-05-02T11:00:00.000Z'
+            created_at: '2025-05-02T11:00:00.000Z',
+            role: 'USER',
+            is_active: true
         });
         assert.equal(body.password, undefined);
-        assert.equal(mockDb.calls.length, 1);
+        assert.equal(mockDb.calls.length, 2);
         assert.deepEqual(mockDb.calls[0].values, [2]);
+        assert.deepEqual(mockDb.calls[1].values, [2]);
     });
 
     await t.test('GET /profile returns 404 when JWT user does not exist', async () => {
@@ -669,8 +800,8 @@ test('GET and PATCH /api/users/profile isolate users and validate inputs', async
         });
         const body = await response.json();
 
-        assert.equal(response.status, 404);
-        assert.deepEqual(body, { message: 'User not found' });
+        assert.equal(response.status, 403);
+        assert.deepEqual(body, { message: 'Account unavailable' });
     });
 
     await t.test('PATCH /profile updates only the authenticated user name', async () => {
@@ -691,11 +822,13 @@ test('GET and PATCH /api/users/profile isolate users and validate inputs', async
             id: 1,
             name: 'Updated First User',
             email: 'existing@example.test',
-            created_at: '2025-05-01T10:00:00.000Z'
+            created_at: '2025-05-01T10:00:00.000Z',
+            role: 'USER',
+            is_active: true
         });
         assert.equal(mockDb.users().find((user) => user.id === 1).name, 'Updated First User');
         assert.equal(mockDb.users().find((user) => user.id === 2).name, 'Second User');
-        assert.deepEqual(mockDb.calls[0].values, ['Updated First User', 1]);
+        assert.deepEqual(mockDb.calls[1].values, ['Updated First User', 1]);
     });
 
     await t.test('PATCH /profile rejects invalid or empty names with 400', async () => {
@@ -712,7 +845,7 @@ test('GET and PATCH /api/users/profile isolate users and validate inputs', async
 
             assert.equal(response.status, 400);
             assert.deepEqual(body, { message: 'Name must be between 1 and 100 characters' });
-            assert.equal(mockDb.calls.length, 0);
+            assert.equal(mockDb.calls.length, 1);
         }
     });
 

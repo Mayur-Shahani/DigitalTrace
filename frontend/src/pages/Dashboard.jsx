@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import api from '../services/api';
 import { Link, useOutletContext } from 'react-router-dom';
 
 import {
@@ -26,7 +27,8 @@ import {
     getTopWebsites,
     getHourlyActivity,
     getHourlyWebsiteBreakdown,
-    getRecentActivity
+    getRecentActivity,
+    getPublishedAnnouncements
 } from '../services/analyticsService';
 
 const PERIODS = [
@@ -51,7 +53,7 @@ function formatVisitTime(value) {
 }
 
 function Dashboard() {
-    const { theme } = useOutletContext();
+    const { theme, defaultPeriod, showRecentActivity } = useOutletContext();
 
     const [summary, setSummary] = useState(null);
     const [activity, setActivity] = useState([]);
@@ -61,7 +63,7 @@ function Dashboard() {
     const [hourlyWebsites, setHourlyWebsites] = useState([]);
     const [recent, setRecent] = useState([]);
 
-    const [period, setPeriod] = useState('daily');
+    const [period, setPeriod] = useState(defaultPeriod);
 
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
@@ -72,6 +74,19 @@ function Dashboard() {
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [announcements, setAnnouncements] = useState([]);
+    const [showFeedbackPrompt, setShowFeedbackPrompt] = useState(false);
+    const [feedbackCategory, setFeedbackCategory] = useState('feedback');
+    const [feedbackSubject, setFeedbackSubject] = useState('How was your DigitalTrace experience?');
+    const [feedbackMessage, setFeedbackMessage] = useState('');
+    const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+    const [feedbackError, setFeedbackError] = useState('');
+    const [feedbackSuccess, setFeedbackSuccess] = useState('');
+
+    const feedbackUserId = sessionStorage.getItem('userId');
+    const feedbackKey = feedbackUserId
+        ? `digitaltrace:feedback:${feedbackUserId}`
+        : '';
 
     useEffect(() => {
         let cancelled = false;
@@ -142,6 +157,30 @@ function Dashboard() {
         };
     }, [appliedDates, period]);
 
+    useEffect(() => {
+        let cancelled = false;
+
+        const fetchAnnouncements = async () => {
+            try {
+                const response = await getPublishedAnnouncements();
+
+                if (!cancelled) {
+                    setAnnouncements(response.announcements ?? []);
+                }
+            } catch {
+                if (!cancelled) {
+                    setAnnouncements([]);
+                }
+            }
+        };
+
+        fetchAnnouncements();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
     const handleApplyFilter = () => {
         if (startDate && endDate && startDate > endDate) {
             setError('Start date cannot be after end date.');
@@ -162,19 +201,19 @@ function Dashboard() {
     const stats = [
         {
             title: 'Total Visits',
-            value: summary?.total_visits ?? '—',
+            value: summary?.total_visits ?? 'Ã¢â‚¬â€',
             icon: Activity,
             description: 'Total recorded visits'
         },
         {
             title: 'Unique Websites',
-            value: summary?.unique_websites ?? '—',
+            value: summary?.unique_websites ?? 'Ã¢â‚¬â€',
             icon: Globe,
             description: 'Distinct domains in your browsing history'
         },
         {
             title: 'Total Uploads',
-            value: summary?.total_files ?? '—',
+            value: summary?.total_files ?? 'Ã¢â‚¬â€',
             icon: FileUp,
             description: 'History files you have uploaded'
         },
@@ -186,9 +225,81 @@ function Dashboard() {
         }
     ];
 
+    useEffect(() => {
+        if (loading || !feedbackUserId) {
+            return undefined;
+        }
+
+        const eligibleAt = localStorage.getItem(`${feedbackKey}:eligibleAt`);
+        const status = localStorage.getItem(`${feedbackKey}:status`);
+
+        if (!eligibleAt || status) {
+            return undefined;
+        }
+
+        const timer = window.setTimeout(() => {
+            setShowFeedbackPrompt(true);
+        }, 120000);
+
+        return () => window.clearTimeout(timer);
+    }, [loading, feedbackUserId, feedbackKey]);
+
+    const dismissFeedbackPrompt = () => {
+        localStorage.setItem(`${feedbackKey}:status`, 'dismissed');
+        setShowFeedbackPrompt(false);
+    };
+
+    const submitFeedback = async (event) => {
+        event.preventDefault();
+
+        if (!feedbackSubject.trim() || !feedbackMessage.trim()) {
+            setFeedbackError('Please complete the subject and message.');
+            return;
+        }
+
+        setFeedbackSubmitting(true);
+        setFeedbackError('');
+
+        try {
+            await api.post('/feedback', {
+                category: feedbackCategory,
+                subject: feedbackSubject.trim(),
+                message: feedbackMessage.trim()
+            });
+
+            localStorage.setItem(`${feedbackKey}:status`, 'submitted');
+            setFeedbackSuccess('Thank you. Your response has been submitted.');
+            setShowFeedbackPrompt(false);
+        } catch (err) {
+            setFeedbackError(
+                err.response?.data?.message ||
+                'Unable to submit your response. Please try again.'
+            );
+        } finally {
+            setFeedbackSubmitting(false);
+        }
+    };
     return (
         <div className="page-container">
 
+            {announcements.length > 0 && (
+                <section className="dashboard-announcements" aria-label="Maintenance announcements">
+                    {announcements.map((announcement) => (
+                        <article className="dashboard-announcement" key={announcement.id}>
+                            <div className="dashboard-announcement-heading">
+                                <strong>{announcement.title}</strong>
+                                <span>Announcement</span>
+                            </div>
+                            <p>{announcement.message}</p>
+                            {announcement.published_at && (
+                                <small>
+                                    Published {new Date(announcement.published_at).toLocaleDateString()}
+                                </small>
+                            )}
+                        </article>
+                    ))}
+                </section>
+            )}
             <div className="page-header">
                 <div>
                     <h1>Dashboard</h1>
@@ -272,7 +383,7 @@ function Dashboard() {
                                 </div>
                             </div>
 
-                            <h2 title={String(stat.value)}>
+                            <h2 className={stat.title === 'Most Visited' ? 'stat-value-website' : undefined} title={String(stat.value)}>
                                 {loading ? 'Loading...' : stat.value}
                             </h2>
 
@@ -389,7 +500,8 @@ function Dashboard() {
 
             </div>
 
-            <div className="chart-panel recent-panel">
+            {showRecentActivity && (
+                <div className="chart-panel recent-panel">
                 <div className="panel-header">
                     <div>
                         <h3>Recent Activity</h3>
@@ -436,7 +548,75 @@ function Dashboard() {
                     Search the full history
                     <ArrowUpRight size={14} />
                 </Link>
-            </div>
+                </div>
+            )}
+
+            {showFeedbackPrompt && (
+                <section className="dashboard-feedback-prompt">
+                    <div className="dashboard-feedback-heading">
+                        <div>
+                            <h3>How is your DigitalTrace experience?</h3>
+                            <p>Share your feedback or let us know if you need support.</p>
+                        </div>
+                        <button
+                            type="button"
+                            className="dashboard-feedback-dismiss"
+                            onClick={dismissFeedbackPrompt}
+                            aria-label="Dismiss feedback prompt"
+                        >
+                            Not now
+                        </button>
+                    </div>
+
+                    <form onSubmit={submitFeedback}>
+                        <label htmlFor="dashboard-feedback-category">Category</label>
+                        <select
+                            id="dashboard-feedback-category"
+                            value={feedbackCategory}
+                            onChange={(event) => setFeedbackCategory(event.target.value)}
+                        >
+                            <option value="feedback">Feedback</option>
+                            <option value="support">Support</option>
+                        </select>
+
+                        <label htmlFor="dashboard-feedback-subject">Subject</label>
+                        <input
+                            id="dashboard-feedback-subject"
+                            type="text"
+                            maxLength={150}
+                            value={feedbackSubject}
+                            onChange={(event) => setFeedbackSubject(event.target.value)}
+                            required
+                        />
+
+                        <label htmlFor="dashboard-feedback-message">Message</label>
+                        <textarea
+                            id="dashboard-feedback-message"
+                            rows={3}
+                            maxLength={2000}
+                            value={feedbackMessage}
+                            onChange={(event) => setFeedbackMessage(event.target.value)}
+                            placeholder="Tell us about your experience..."
+                            required
+                        />
+
+                        {feedbackError && (
+                            <p className="dashboard-feedback-error">{feedbackError}</p>
+                        )}
+
+                        {feedbackSuccess && (
+                            <p className="dashboard-feedback-success">{feedbackSuccess}</p>
+                        )}
+
+                        <button
+                            type="submit"
+                            disabled={feedbackSubmitting}
+                        >
+                            {feedbackSubmitting ? 'Submitting...' : 'Submit'}
+                        </button>
+                    </form>
+                </section>
+            )}
 
         </div>
     );

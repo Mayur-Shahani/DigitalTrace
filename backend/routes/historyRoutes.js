@@ -6,6 +6,7 @@ const upload = require('../middleware/uploadMiddleware');
 const authMiddleware = require('../middleware/authMiddleware');
 const getWebsiteCategory = require('../services/categoryService');
 const { parseHistoryCsv, CsvValidationError } = require('../services/csvParser');
+const { getSystemSettings } = require('../services/systemSettingsService');
 const { buildDateFilter, DateValidationError } = require('../utils/dateFilterPg');
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -201,7 +202,8 @@ router.post(
         }
 
         try {
-            const { records } = await parseHistoryCsv(req.file.buffer);
+            const settings = await getSystemSettings();
+            const { records } = await parseHistoryCsv(req.file.buffer, settings.maxUploadRows);
 
             const client = await db.connect();
 

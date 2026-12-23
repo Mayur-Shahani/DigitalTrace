@@ -13,7 +13,12 @@ import {
     Sparkles
 } from 'lucide-react';
 
-import { loginUser } from '../services/authService';
+import {
+    loginUser,
+    requestPasswordResetOtp,
+    verifyPasswordResetOtp,
+    resetPassword
+} from '../services/authService';
 import { announceAuthChange } from '../services/api';
 
 function Login() {
@@ -29,6 +34,13 @@ function Login() {
     const [fieldErrors, setFieldErrors] = useState({});
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+    const [authStep, setAuthStep] = useState('login');
+    const [resetEmail, setResetEmail] = useState('');
+    const [otp, setOtp] = useState('');
+    const [resetToken, setResetToken] = useState('');
+    const [newPassword, setNewPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [resetMessage, setResetMessage] = useState('');
 
     const handleChange = (event) => {
         const { name, value } = event.target;
@@ -63,6 +75,136 @@ function Login() {
         return Object.keys(errors).length === 0;
     };
 
+    const handleForgotPassword = () => {
+        setAuthStep('request');
+        setResetEmail(formData.email.trim());
+        setError('');
+        setResetMessage('');
+        setFieldErrors({});
+    };
+
+    const handleRequestOtp = async (event) => {
+        event.preventDefault();
+        setError('');
+        setResetMessage('');
+
+        const email = resetEmail.trim();
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setError('Enter a valid email address.');
+            return;
+        }
+
+        setLoading(true);
+        try {
+            const response = await requestPasswordResetOtp({ email });
+            setResetEmail(email);
+            setResetMessage(
+                response.message ||
+                'If an account exists for this email, password reset instructions will be sent.'
+            );
+            setOtp('');
+            setAuthStep('verify');
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                'Unable to process the request. Please try again.'
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleVerifyOtp = async (event) => {
+        event.preventDefault();
+        setError('');
+        setResetMessage('');
+
+        if (!/^\d{6}$/.test(otp)) {
+            setError('Enter the 6-digit verification code.');
+            return;
+        }
+
+        setLoading(true);
+        try {
+            const response = await verifyPasswordResetOtp({
+                email: resetEmail,
+                otp
+            });
+
+            if (!response.resetToken) {
+                throw new Error('Verification response did not contain a reset token.');
+            }
+
+            setResetToken(response.resetToken);
+            setAuthStep('reset');
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                'Invalid or expired verification code.'
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleResetPassword = async (event) => {
+        event.preventDefault();
+        setError('');
+        setResetMessage('');
+
+        if (newPassword.length < 8) {
+            setError('Password must contain at least 8 characters.');
+            return;
+        }
+        if (!/[A-Z]/.test(newPassword)) {
+            setError('Password must contain at least one uppercase letter.');
+            return;
+        }
+        if (!/[a-z]/.test(newPassword)) {
+            setError('Password must contain at least one lowercase letter.');
+            return;
+        }
+        if (!/[0-9]/.test(newPassword)) {
+            setError('Password must contain at least one number.');
+            return;
+        }
+        if (newPassword !== confirmPassword) {
+            setError('Passwords do not match.');
+            return;
+        }
+
+        setLoading(true);
+        try {
+            const response = await resetPassword({
+                resetToken,
+                password: newPassword,
+                confirmPassword
+            });
+
+            setFormData((current) => ({
+                ...current,
+                email: resetEmail,
+                password: ''
+            }));
+            setResetToken('');
+            setOtp('');
+            setNewPassword('');
+            setConfirmPassword('');
+            setResetMessage(
+                response.message ||
+                'Password reset successful. Please log in with your new password.'
+            );
+            setAuthStep('login');
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                'Unable to reset your password. Please try again.'
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
     const handleSubmit = async (event) => {
         event.preventDefault();
         setError('');
@@ -85,9 +227,12 @@ function Login() {
 
             localStorage.removeItem('token');
             sessionStorage.setItem('token', response.token);
+            if (response.user?.id) {
+                sessionStorage.setItem('userId', String(response.user.id));
+            }
             announceAuthChange();
 
-            navigate('/', { replace: true });
+            navigate(response.user?.role === 'ADMIN' ? '/admin' : '/', { replace: true });
         } catch (err) {
             setError(
                 err.response?.data?.message ||
@@ -127,7 +272,7 @@ function Login() {
 
                     <p>
                         Turn a browser-history export into clean, private
-                        analytics — visits, habits and daily rhythms in one
+                        analytics â€” visits, habits and daily rhythms in one
                         dashboard.
                     </p>
 
@@ -182,14 +327,31 @@ function Login() {
                             DigitalTrace
                         </span>
 
-                        <h2>Welcome back</h2>
-                        <p>Sign in to continue to your dashboard.</p>
+                        <h2>
+    {authStep === 'login' && 'Welcome back'}
+    {authStep === 'request' && 'Forgot password?'}
+    {authStep === 'verify' && 'Verify your email'}
+    {authStep === 'reset' && 'Create new password'}
+</h2>
+                        <p>
+    {authStep === 'login' && 'Sign in to continue to your dashboard.'}
+    {authStep === 'request' && 'Enter your registered email to request a reset code.'}
+    {authStep === 'verify' && 'Enter the 6-digit code sent to your email address.'}
+    {authStep === 'reset' && 'Choose a new password for your account.'}
+</p>
                     </div>
 
-                    {location.state?.message && (
+                    {authStep === 'login' && location.state?.message && (
                         <div className="success-message">
                             <CheckCircle2 size={18} />
                             <span>{location.state.message}</span>
+                        </div>
+                    )}
+
+                    {resetMessage && (
+                        <div className="success-message" role="status">
+                            <CheckCircle2 size={18} />
+                            <span>{resetMessage}</span>
                         </div>
                     )}
 
@@ -199,7 +361,8 @@ function Login() {
                         </div>
                     )}
 
-                    <form onSubmit={handleSubmit} noValidate>
+                    {authStep === 'login' && (
+                        <form onSubmit={handleSubmit} noValidate>
                         <div className="form-field">
                             <label htmlFor="login-email">Email address</label>
 
@@ -256,6 +419,13 @@ function Login() {
                         <div className="auth-row">
 
                             <span className="auth-helper">Session expires in 1 day</span>
+                            <button
+                                type="button"
+                                className="auth-text-button"
+                                onClick={handleForgotPassword}
+                            >
+                                Forgot Password?
+                            </button>
                         </div>
 
                         <button
@@ -275,10 +445,171 @@ function Login() {
                                 </>
                             )}
                         </button>
-                    </form>
+                                    </form>
+                    )}
 
+                    {authStep === 'request' && (
+                        <form onSubmit={handleRequestOtp} noValidate>
+                            <div className="form-field">
+                                <label htmlFor="reset-email">Email address</label>
+                                <div className="input-shell">
+                                    <Mail size={17} />
+                                    <input
+                                        id="reset-email"
+                                        type="email"
+                                        autoComplete="email"
+                                        placeholder="you@example.com"
+                                        value={resetEmail}
+                                        onChange={(event) => setResetEmail(event.target.value)}
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <button
+                                type="submit"
+                                className="auth-submit"
+                                disabled={loading}
+                            >
+                                {loading ? 'Sending code...' : 'Send verification code'}
+                            </button>
+
+                            <p className="auth-switch">
+                                <button
+                                    type="button"
+                                    className="auth-text-button"
+                                    onClick={() => {
+                                        setAuthStep('login');
+                                        setError('');
+                                        setResetMessage('');
+                                    }}
+                                >
+                                    Back to login
+                                </button>
+                            </p>
+                        </form>
+                    )}
                     <p className="auth-switch">
-                        New to DigitalTrace? <Link to="/register">Create an account</Link>
+                                {authStep === 'verify' && (
+                        <form onSubmit={handleVerifyOtp} noValidate>
+                            <div className="form-field">
+                                <label htmlFor="reset-otp">Verification code</label>
+                                <div className="input-shell">
+                                    <ShieldCheck size={17} />
+                                    <input
+                                        id="reset-otp"
+                                        type="text"
+                                        inputMode="numeric"
+                                        autoComplete="one-time-code"
+                                        placeholder="Enter 6-digit code"
+                                        maxLength={6}
+                                        value={otp}
+                                        onChange={(event) => setOtp(
+                                            event.target.value.replace(/\D/g, '').slice(0, 6)
+                                        )}
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <button
+                                type="submit"
+                                className="auth-submit"
+                                disabled={loading}
+                            >
+                                {loading ? 'Verifying...' : 'Verify code'}
+                            </button>
+
+                            <p className="auth-switch">
+                                Didn't receive a code?{' '}
+                                <button
+                                    type="button"
+                                    className="auth-text-button"
+                                    disabled={loading}
+                                    onClick={handleRequestOtp}
+                                >
+                                    Resend code
+                                </button>
+                            </p>
+
+                            <p className="auth-switch">
+                                <button
+                                    type="button"
+                                    className="auth-text-button"
+                                    onClick={() => {
+                                        setAuthStep('request');
+                                        setOtp('');
+                                        setError('');
+                                        setResetMessage('');
+                                    }}
+                                >
+                                    Change email address
+                                </button>
+                            </p>
+                        </form>
+                    )}
+                    {authStep === 'reset' && (
+                        <form onSubmit={handleResetPassword} noValidate>
+                            <div className="form-field">
+                                <label htmlFor="new-password">New password</label>
+                                <div className="input-shell">
+                                    <LockKeyhole size={17} />
+                                    <input
+                                        id="new-password"
+                                        type="password"
+                                        autoComplete="new-password"
+                                        placeholder="Enter new password"
+                                        value={newPassword}
+                                        onChange={(event) => setNewPassword(event.target.value)}
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="form-field">
+                                <label htmlFor="confirm-new-password">Confirm new password</label>
+                                <div className="input-shell">
+                                    <LockKeyhole size={17} />
+                                    <input
+                                        id="confirm-new-password"
+                                        type="password"
+                                        autoComplete="new-password"
+                                        placeholder="Confirm new password"
+                                        value={confirmPassword}
+                                        onChange={(event) => setConfirmPassword(event.target.value)}
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <button
+                                type="submit"
+                                className="auth-submit"
+                                disabled={loading}
+                            >
+                                {loading ? 'Updating password...' : 'Reset password'}
+                            </button>
+
+                            <p className="auth-switch">
+                                <button
+                                    type="button"
+                                    className="auth-text-button"
+                                    onClick={() => {
+                                        setAuthStep('login');
+                                        setResetToken('');
+                                        setOtp('');
+                                        setNewPassword('');
+                                        setConfirmPassword('');
+                                        setError('');
+                                        setResetMessage('');
+                                    }}
+                                >
+                                    Back to login
+                                </button>
+                            </p>
+                        </form>
+                    )}
+            New to DigitalTrace? <Link to="/register">Create an account</Link>
                     </p>
 
                     <p className="auth-legal">

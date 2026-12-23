@@ -1,4 +1,4 @@
-# API Documentation — DigitalTrace
+# API Documentation ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â DigitalTrace
 
 Base URL (local): `http://localhost:5000/api`
 Production: `https://digitaltrace-course.vercel.app/api`
@@ -30,7 +30,7 @@ A **REST API** exposes resources (users, history, analytics) at URLs and uses HT
 ```
 
 ### What is `fetch()`?
-`fetch()` is the browser’s built-in function for HTTP requests:
+`fetch()` is the browserÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s built-in function for HTTP requests:
 
 ```js
 const response = await fetch('http://localhost:5000/api/analytics/summary', {
@@ -62,7 +62,7 @@ api.interceptors.request.use((config) => {
 
 ## Data visibility
 
-All read endpoints require a valid JWT but return the **combined team dataset**. Dashboard totals, charts, domain counts, history and uploads are shared by every registered member. Each history row and upload includes `uploader_name`. Creating an upload still records the owner; deleting an upload is restricted to its owner.
+All user data endpoints require a valid JWT and return data belonging only to the authenticated user. History, uploads, dashboard totals, charts and analytics are filtered by `req.user.id`. Upload deletion is restricted to the authenticated owner.
 
 ---
 
@@ -71,14 +71,14 @@ All read endpoints require a valid JWT but return the **combined team dataset**.
 | # | Method | Endpoint | Auth | Main caller |
 |---|---|---|---|---|
 | 1 | GET | `/health` | No | Browser / deployment check |
-| 2 | POST | `/users/register` | No | `Register.jsx` → `authService.js` |
-| 3 | POST | `/users/login` | No | `Login.jsx` → `authService.js` |
-| 4 | GET | `/users/profile` | JWT | `Settings.jsx` → `authService.js` |
-| 5 | PATCH | `/users/profile` | JWT | `Settings.jsx` → `authService.js` |
+| 2 | POST | `/users/register` | No | `Register.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `authService.js` |
+| 3 | POST | `/users/login` | No | `Login.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `authService.js` |
+| 4 | GET | `/users/profile` | JWT | `Settings.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `authService.js` |
+| 5 | PATCH | `/users/profile` | JWT | `Settings.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `authService.js` |
 | 6 | GET | `/categories` | No | (available for dropdowns) |
-| 7 | GET | `/history` | JWT | `History.jsx` → `historyService.js` |
+| 7 | GET | `/history` | JWT | `History.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `historyService.js` |
 | 8 | GET | `/history/uploads` | JWT | Upload/history management |
-| 9 | POST | `/history/upload` | JWT | `Upload.jsx` → `api.post` |
+| 9 | POST | `/history/upload` | JWT | `Upload.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `api.post` |
 | 10 | DELETE | `/history/uploads/:id` | JWT | Upload management |
 | 11 | GET | `/analytics/summary` | JWT | `Dashboard.jsx` |
 | 12 | GET | `/analytics/categories` | JWT | `Dashboard.jsx`, `Analytics.jsx` |
@@ -88,6 +88,9 @@ All read endpoints require a valid JWT but return the **combined team dataset**.
 | 16 | GET | `/analytics/hourly` | JWT | `Dashboard.jsx`, `Analytics.jsx` |
 | 17 | GET | `/analytics/hourly-websites` | JWT | `ActivityChart.jsx` |
 | 18 | GET | `/analytics/recent` | JWT | `Dashboard.jsx` |
+| 19 | POST | /users/forgot-password | No | Password reset |
+| 20 | POST | /users/verify-reset-otp | No | Password reset |
+| 21 | POST | /users/reset-password | No | Password reset |
 
 Authentication header for every JWT endpoint:
 
@@ -117,15 +120,15 @@ CSV validation errors add an array:
 ### POST `/users/register`
 
 - **Purpose:** create an account.
-- **Caller:** `frontend/src/pages/Register.jsx` → `registerUser()` in `frontend/src/services/authService.js`.
+- **Caller:** `frontend/src/pages/Register.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `registerUser()` in `frontend/src/services/authService.js`.
 - **Request body:**
 
 ```json
 { "name": "Demo Student", "email": "demo@example.com", "password": "DemoPass123" }
 ```
 
-- **Validation:** all fields required; name ≤ 100 chars; valid email ≤ 150 chars; password ≥ 8 chars with uppercase, lowercase and a number.
-- **Backend:** `backend/routes/userRoutes.js` → bcrypt hash (10 rounds) → insert.
+- **Validation:** all fields required; name ÃƒÂ¢Ã¢â‚¬Â°Ã‚Â¤ 100 chars; valid email ÃƒÂ¢Ã¢â‚¬Â°Ã‚Â¤ 150 chars; password ÃƒÂ¢Ã¢â‚¬Â°Ã‚Â¥ 8 chars with uppercase, lowercase and a number.
+- **Backend:** `backend/routes/userRoutes.js` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ bcrypt hash (10 rounds) ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ insert.
 - **SQL:**
 
 ```sql
@@ -134,7 +137,7 @@ VALUES ($1, $2, $3);
 ```
 
 - **Responses:** `201 { "message": "User registered successfully" }`; `400` validation; `409` email exists.
-- **Frontend:** success → `/login` with a green success message.
+- **Frontend:** success ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `/login` with a green success message.
 
 ```js
 const response = await api.post('/users/register', userData);
@@ -144,14 +147,14 @@ return response.data;
 ### POST `/users/login`
 
 - **Purpose:** verify credentials and issue a JWT.
-- **Caller:** `Login.jsx` → `loginUser()`.
+- **Caller:** `Login.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `loginUser()`.
 - **Request:**
 
 ```json
 { "email": "demo@example.com", "password": "DemoPass123" }
 ```
 
-- **Backend:** `userRoutes.js`; rate-limited to 5 attempts per 15 minutes; `bcrypt.compare`; signs `{ id, email }` with `JWT_SECRET`, expiry `1d`.
+- **Backend:** `userRoutes.js`; rate-limited using the loginAttemptLimit value from System Settings; `bcrypt.compare`; signs `{ id, email }` with `JWT_SECRET`, expiry `1d`.
 - **SQL:**
 
 ```sql
@@ -170,7 +173,7 @@ WHERE LOWER(email) = LOWER($1);
 }
 ```
 
-- **Frontend:** stores the token in `localStorage` when “Remember me” is checked, otherwise `sessionStorage`, then navigates to `/`.
+- **Frontend:** stores the token in `localStorage` when ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œRemember meÃƒÂ¢Ã¢â€šÂ¬Ã‚Â is checked, otherwise `sessionStorage`, then navigates to `/`.
 - **Errors:** `400` missing fields; `401` wrong credentials; `429` too many attempts.
 
 ```js
@@ -182,10 +185,10 @@ target.setItem('token', response.token);
 ### GET `/users/profile`
 
 - **Purpose:** load the signed-in account.
-- **Caller:** `Settings.jsx` → `getUserProfile()`.
+- **Caller:** `Settings.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `getUserProfile()`.
 - **SQL:** `SELECT id, name, email, created_at FROM users WHERE id = $1;`
 - **Response:** `{ "id": "1", "name": "...", "email": "...", "created_at": "..." }`
-- **Frontend:** account card, avatar initial, “Member since” date.
+- **Frontend:** account card, avatar initial, ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œMember sinceÃƒÂ¢Ã¢â€šÂ¬Ã‚Â date.
 
 ### PATCH `/users/profile`
 
@@ -201,12 +204,42 @@ There is no server endpoint, because JWT is stateless. `Settings.jsx` removes th
 
 ---
 
+## 3. Password reset endpoints
+
+All three endpoints are unauthenticated and mounted under `/api/users`.
+
+### POST `/users/forgot-password`
+- Body: `{ email }`.
+- Sends a six-digit OTP to an active account's email.
+- OTP expires after 5 minutes. Resend cooldown: 60 seconds.
+- Rate limit: 3 requests per 15 minutes.
+- Returns a generic response to avoid revealing whether an account exists.
+
+- OTP verification allows a maximum of 5 attempts.
+
+### POST `/users/verify-reset-otp`
+- Body: `{ email, otp }`.
+- OTP must contain exactly six digits.
+- On success, returns a reset token valid for 10 minutes.
+- Rate limit: 10 requests per 15 minutes.
+
+### POST `/users/reset-password`
+- Body: `{ resetToken, password, confirmPassword }`.
+- Passwords must match and contain at least 8 characters, including uppercase, lowercase and a number.
+- The reset token must be valid and unexpired.
+- The new password is hashed using bcrypt. The user's token version is incremented and reset data is cleared.
+- Rate limit: 5 requests per 15 minutes.
+
+All three endpoints use rate limiting. The current limiter uses the default in-memory store, so counters are not shared between separate server instances.
+
+---
+
 ## 4. History endpoints
 
 ### GET `/history`
 
 - **Purpose:** paginated, searchable, date-filtered history shared by the whole team.
-- **Caller:** `History.jsx` → `getBrowsingHistory(params)`.
+- **Caller:** `History.jsx` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `getBrowsingHistory(params)`.
 - **Query parameters:**
 
 | Name | Example | Notes |
@@ -217,7 +250,7 @@ There is no server endpoint, because JWT is stateless. `Settings.jsx` removes th
 | `startDate` | `2026-11-10` | `YYYY-MM-DD` |
 | `endDate` | `2026-11-23` | Inclusive |
 
-- **Backend:** `backend/routes/historyRoutes.js`; builds `WHERE` clauses with positional parameters (`$1`, `$2`, …), never string concatenation.
+- **Backend:** `backend/routes/historyRoutes.js`; builds `WHERE` clauses with positional parameters (`$1`, `$2`, ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦), never string concatenation.
 - **SQL (simplified):**
 
 ```sql
@@ -229,10 +262,11 @@ INNER JOIN uploaded_files uf ON bh.upload_id = uf.id
 INNER JOIN users u ON uf.user_id = u.id
 LEFT JOIN domains d ON bh.domain_id = d.id
 LEFT JOIN website_categories wc ON d.category_id = wc.id
-WHERE bh.visit_time >= $1::date
-  AND bh.visit_time < ($2::date + INTERVAL '1 day')
+WHERE bh.user_id = $1
+  AND bh.visit_time >= $2::date
+  AND bh.visit_time < ($3::date + INTERVAL '1 day')
 ORDER BY bh.visit_time DESC, bh.id DESC
-LIMIT $3 OFFSET $4;
+LIMIT $4 OFFSET $5;
 ```
 
 - **Response:**
@@ -247,7 +281,7 @@ LIMIT $3 OFFSET $4;
       "visit_time": "2026-11-23 23:38:02",
       "visit_count": 1,
       "hostname": "google.com",
-      "uploader_name": "Hassan",
+      "uploader_name": "Current User",
       "category_name": "Technology"
     }
   ],
@@ -255,14 +289,14 @@ LIMIT $3 OFFSET $4;
 }
 ```
 
-- **Frontend:** table rows, total count, “Page X of Y”, search debounce and date buttons.
+- **Frontend:** table rows, total count, ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œPage X of YÃƒÂ¢Ã¢â€šÂ¬Ã‚Â, search debounce and date buttons.
 
 ### GET `/history/uploads`
 
-- **Purpose:** list every team member’s uploaded files with import statistics and uploader names.
-- **SQL:** `SELECT uf.*, u.name AS uploader_name, (uf.user_id = $1) AS can_delete FROM uploaded_files uf JOIN users u ON uf.user_id = u.id ORDER BY uf.upload_date DESC;`
+- **Purpose:** list uploaded files belonging only to the authenticated user, with import statistics.
+- **SQL:** `SELECT uf.*, u.name AS uploader_name, (uf.user_id = $1) AS can_delete FROM uploaded_files uf JOIN users u ON uf.user_id = u.id WHERE uf.user_id = $1 ORDER BY uf.upload_date DESC;`
 - **Response:** array of upload objects with `uploader_name` and `can_delete`. `visit_count` is a decimal string because the database column is `BIGINT`.
-- **Frontend:** `Upload.jsx` renders the Team uploads table.
+- **Frontend:** `Upload.jsx` renders the authenticated user uploaded files.
 
 ### POST `/history/upload`
 
@@ -280,7 +314,7 @@ const response = await api.post('/history/upload', formData, {
 ```
 
 - **Backend processing:**
-  1. Multer stores the file in memory, 4 MB max, `.csv` only.
+  1. Multer stores the file in memory. Maximum size is controlled by maxUploadSizeMb in System Settings., `.csv` only.
   2. `backend/services/csvParser.js` detects headers, parses timestamps, validates URLs and collects row errors.
   3. Transaction starts.
   4. Each hostname is inserted into `domains` with `ON CONFLICT (hostname) DO UPDATE`.
@@ -342,7 +376,7 @@ DELETE FROM uploaded_files WHERE id = $1;
 
 ## 5. Analytics endpoints
 
-All analytics accept `startDate` and `endDate` (`YYYY-MM-DD`). They operate on the combined team dataset; the date filters are the only row filters.
+Analytics endpoints accept `startDate` and `endDate` (`YYYY-MM-DD`). Browsing-history queries are restricted to the authenticated user through `req.user.id`, in addition to the requested date range.
 
 ### GET `/analytics/summary`
 
@@ -373,7 +407,7 @@ Visit aggregates are returned as decimal strings: PostgreSQL `SUM(INTEGER)` prod
 ### GET `/analytics/categories`
 
 - **Purpose:** doughnut chart of categories.
-- **SQL:** joins `domains` → `website_categories`, groups by category, sums `visit_count`.
+- **SQL:** joins `domains` ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ `website_categories`, groups by category, sums `visit_count`.
 - **Response:** `[{ "category_name": "Technology", "total_visits": "93" }]`.
 
 ### GET `/analytics/websites`
@@ -430,9 +464,9 @@ ORDER BY 1;
 
 ### GET `/analytics/recent?limit=5`
 
-- **Purpose:** latest team visits with uploader names.
+- **Purpose:** latest browsing visits belonging to the authenticated user..
 - **SQL:** same joins as history, `ORDER BY bh.visit_time DESC, bh.id DESC LIMIT $1`.
-- **Frontend:** `Dashboard.jsx` renders five rows with hostname, title, category, time and uploader.
+- **Frontend:** `Dashboard.jsx` renders recent visits with hostname, title, category and time., title, category, time and uploader.
 
 ---
 

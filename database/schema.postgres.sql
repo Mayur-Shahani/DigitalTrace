@@ -16,9 +16,12 @@ CREATE TABLE IF NOT EXISTS users (
     name          VARCHAR(100) NOT NULL,
     email         VARCHAR(150) NOT NULL,
     password      VARCHAR(255) NOT NULL,
-    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    role          VARCHAR(20) NOT NULL DEFAULT 'USER',
+    is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+    token_version  INTEGER NOT NULL DEFAULT 0,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT users_role_check CHECK (role IN ('USER', 'ADMIN'))
 );
-
 CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email
     ON users (LOWER(email));
 
@@ -101,3 +104,17 @@ INSERT INTO website_categories (category_name) VALUES
     ('Productivity'),
     ('Other')
 ON CONFLICT (category_name) DO NOTHING;
+-- ------------------------------------------------------------
+-- Maintenance announcements
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS maintenance_announcements (
+    id BIGSERIAL PRIMARY KEY,
+    title VARCHAR(150) NOT NULL,
+    message VARCHAR(2000) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'published', 'inactive')),
+    created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    published_at TIMESTAMPTZ
+);

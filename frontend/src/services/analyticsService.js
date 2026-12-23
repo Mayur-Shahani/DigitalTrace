@@ -40,3 +40,8 @@ export const getHourlyWebsiteBreakdown = async (params = {}) => {
     const response = await api.get('/analytics/hourly-websites', { params });
     return response.data;
 };
+
+export const getPublishedAnnouncements = async () => {
+    const response = await api.get('/maintenance');
+    return response.data;
+};

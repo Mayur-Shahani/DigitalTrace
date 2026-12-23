@@ -9,6 +9,10 @@ const categoryRoutes = require('./routes/categoryRoutes');
 const userRoutes = require('./routes/userRoutes');
 const historyRoutes = require('./routes/historyRoutes');
 const analyticsRoutes = require('./routes/analyticsRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const maintenanceRoutes = require('./routes/maintenanceRoutes');
+const feedbackRoutes = require('./routes/feedbackRoutes');
+const passwordResetRoutes = require('./routes/passwordResetRoutes');
 const db = require('./config/db');
 
 const TRUST_PROXY_SUBNETS = new Set(['loopback', 'linklocal', 'uniquelocal']);
@@ -78,6 +82,10 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/history', historyRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/maintenance', maintenanceRoutes);
+app.use('/api/feedback', feedbackRoutes);
+app.use('/api/users', passwordResetRoutes);
 
 app.get('/', (req, res) => {
     res.send('DigitalTrace API is running!');
@@ -128,7 +136,7 @@ app.use((error, req, res, next) => {
 
         return res.status(statusCode).json({
             message: error.code === 'LIMIT_FILE_SIZE'
-                ? 'File size exceeds the 4 MB limit'
+                ? `File size exceeds the ${error.uploadLimitMb || 4} MB limit`
                 : 'File upload rejected'
         });
     }

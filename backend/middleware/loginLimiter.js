@@ -1,9 +1,10 @@
 
 const rateLimit = require('express-rate-limit');
+const { getSystemSettings } = require('../services/systemSettingsService');
 
 const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 5,
+    limit: async () => (await getSystemSettings()).loginAttemptLimit,
     standardHeaders: true,
     legacyHeaders: false,
     message: {

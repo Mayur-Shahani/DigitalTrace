@@ -1,4 +1,5 @@
 const express = require('express');
+const { getSystemSettings } = require('../services/systemSettingsService');
 const router = express.Router();
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
@@ -30,6 +31,13 @@ function validatePassword(password) {
 // Register a new user
 router.post('/register', async (req, res) => {
     try {
+        const settings = await getSystemSettings();
+
+        if (!settings.allowRegistrations) {
+            return res.status(403).json({
+                message: 'New account registration is currently unavailable.'
+            });
+        }
         let { name, email, password } = req.body;
 
         if (!name || !email || !password) {
@@ -113,6 +121,7 @@ router.post('/register', async (req, res) => {
 // User login with rate limiting
 router.post('/login', loginLimiter, async (req, res) => {
     try {
+        const settings = await getSystemSettings();
         const { email, password } = req.body;
 
         if (
@@ -129,7 +138,7 @@ router.post('/login', loginLimiter, async (req, res) => {
         const normalizedEmail = email.trim().toLowerCase();
 
         const result = await db.query(
-            'SELECT id, name, email, password FROM users WHERE LOWER(email) = LOWER($1)',
+            'SELECT id, name, email, password, role, is_active, token_version FROM users WHERE LOWER(email) = LOWER($1)',
             [normalizedEmail]
         );
 
@@ -149,6 +158,12 @@ router.post('/login', loginLimiter, async (req, res) => {
             });
         }
 
+        if (!user.is_active) {
+            return res.status(403).json({
+                message: 'Account is deactivated. Contact support.'
+            });
+        }
+
         const jwtSecret = process.env.JWT_SECRET;
 
         if (typeof jwtSecret !== 'string' || !jwtSecret.trim()) {
@@ -162,14 +177,26 @@ router.post('/login', loginLimiter, async (req, res) => {
         const token = jwt.sign(
             {
                 id: user.id,
-                email: user.email
+                email: user.email,
+                tokenVersion: Number(user.token_version ?? 0)
             },
             jwtSecret,
             {
-                expiresIn: '1d',
+                expiresIn: `${settings.sessionDurationHours}h`,
                 algorithm: 'HS256'
             }
         );
+        if (user.role === 'ADMIN') {
+            try {
+                await db.query(
+                    `INSERT INTO admin_activity_logs (actor_user_id, action)
+                     VALUES ($1, $2)`,
+                    [user.id, 'ADMIN_LOGIN']
+                );
+            } catch (auditError) {
+                console.error('Admin login audit error:', auditError.message);
+            }
+        }
 
         res.json({
             message: 'Login successful',
@@ -177,7 +204,8 @@ router.post('/login', loginLimiter, async (req, res) => {
             user: {
                 id: user.id,
                 name: user.name,
-                email: user.email
+                email: user.email,
+                role: user.role
             }
         });
 
@@ -190,11 +218,27 @@ router.post('/login', loginLimiter, async (req, res) => {
     }
 });
 
+// Public application branding for authenticated users
+router.get('/app-config', authMiddleware, async (req, res) => {
+    try {
+        const settings = await getSystemSettings();
+
+        return res.json({
+            appName: settings.appName,
+            appDescription: settings.appDescription
+        });
+    } catch (error) {
+        console.error('App config fetch error:', error.message);
+        return res.status(500).json({
+            message: 'Unable to load application configuration'
+        });
+    }
+});
 // Get logged-in user profile
 router.get('/profile', authMiddleware, async (req, res) => {
     try {
         const result = await db.query(
-            'SELECT id, name, email, created_at FROM users WHERE id = $1',
+            'SELECT id, name, email, created_at, role, is_active FROM users WHERE id = $1',
             [req.user.id]
         );
 
@@ -230,7 +274,7 @@ router.patch('/profile', authMiddleware, async (req, res) => {
             `UPDATE users
              SET name = $1
              WHERE id = $2
-             RETURNING id, name, email, created_at`,
+             RETURNING id, name, email, created_at, role, is_active`,
             [name.trim(), req.user.id]
         );
 

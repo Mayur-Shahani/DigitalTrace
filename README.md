@@ -1,4 +1,4 @@
-﻿# DigitalTrace
+# DigitalTrace
 
 **Your Data, Decoded.**
 
@@ -209,7 +209,7 @@ Column names are normalized, and supported aliases are recognized by the CSV par
 ### Import limits
 
 - CSV files only.
-- Maximum file size: 4 MB.
+- Maximum file size: Configured by the administrator in System Settings.
 - Maximum rows: 50,000.
 - Only valid HTTP and HTTPS URLs are accepted.
 - Invalid rows produce validation errors.
@@ -318,7 +318,7 @@ DigitalTrace includes the following protections:
 - Helmet provides HTTP security headers.
 - CORS uses configured allowed origins.
 - JSON request bodies have a 10 KB limit.
-- CSV uploads have a 4 MB limit.
+- CSV upload size is controlled by the administrator through System Settings.
 - Database operations for CSV imports and upload deletion use transactions.
 - Authentication tokens are stored in session storage by the frontend.
 - Environment files containing credentials are excluded from Git.

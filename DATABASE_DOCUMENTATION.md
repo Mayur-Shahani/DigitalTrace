@@ -22,13 +22,13 @@ The original project used MySQL (`mysql2`). The migration changed the driver, pl
 users (1) ───< uploaded_files (1) ───< browser_history >─── (1) domains >─── (1) website_categories
    │                                          │
    └──────────────< browser_history ──────────┘   (user_id is denormalised for fast,
-                                                   shared team reads; owner kept for delete)
+                                                   per-user filtering; owner kept for delete)
 ```
 
 - One user has many uploads.
 - One upload has many history rows; deleting an upload cascades to its rows.
 - One domain has many history rows; a domain belongs to one category.
-- History rows also store `user_id` directly. That keeps uploader attribution and owner-only deletion fast, while shared reads join `uploaded_files` → `users` for the display name.
+- History rows also store `user_id` directly. That keeps uploader attribution and owner-only deletion fast, while per-user queries use `uploaded_files` → `users` for the display name.
 
 ---
 
@@ -238,18 +238,16 @@ This guarantees that a malformed CSV or a failed insert never leaves a half-impo
 
 ---
 
-## 7. Shared team read access
+## 7. Per-user read access
 
-Read endpoints intentionally return the combined dataset:
+Read endpoints return data belonging only to the authenticated account:
 
-- history: no user filter; joins `uploaded_files` and `users` to show `uploader_name`
-- analytics: no user filter; totals and charts cover every member
-- uploads: all rows, joined to `users` for `uploader_name` and `can_delete`
-- delete: `WHERE id = $1 AND user_id = $2`, so only the original uploader can remove a file
+- history: filters `browser_history.user_id` using the authenticated `req.user.id`
+- analytics: scopes totals and charts to the authenticated user
+- uploads: returns only records owned by the authenticated user
+- delete: uses `WHERE id = $1 AND user_id = $2` to restrict deletion to the owner
 
-The JWT payload identifies the signed-in account, and `authMiddleware` verifies the signature before any query runs. Login accounts stay separate even though read data is shared. Each upload and history row keeps `user_id` for attribution and owner-only deletion.
-
----
+`authMiddleware` verifies the JWT, and authenticated user identity scopes database queries. Each account has separate history, analytics and upload data.
 
 ## 8. Neon setup
 
