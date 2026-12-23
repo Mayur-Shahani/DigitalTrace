@@ -203,7 +203,7 @@ function Dashboard() {
             title: 'Total Visits',
             value: summary?.total_visits ?? 'Ã¢â‚¬â€',
             icon: Activity,
-            description: 'Total recorded visits'
+            description: summary?.legacy_visit_count > 0 ? `${summary.accurate_visit_count || 0} individual visits; ${summary.legacy_visit_count} legacy recorded visits` : 'Verified individual visits'
         },
         {
             title: 'Unique Websites',
@@ -478,8 +478,8 @@ function Dashboard() {
                 <div className="chart-panel">
                     <div className="panel-header">
                         <div>
-                            <h3>Recorded Visit Counts by Hour</h3>
-                            <p>Hover over a bar to see website visits</p>
+                            <h3>Individual Visits by Hour</h3>
+                            <p>Only visits with a verified individual timestamp are counted here. Legacy aggregate imports are excluded from hourly totals.</p>
                         </div>
                     </div>
 

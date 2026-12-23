@@ -173,10 +173,10 @@ function Analytics() {
 
     const stats = [
         {
-            title: 'Total Visits',
+            title: 'Individual Visits',
             value: formatVisitCount(totalVisits),
             icon: Activity,
-            description: 'Total recorded browsing visits'
+            description: 'Verified individual visit events in this period'
         },
         {
             title: 'Unique Domains',
@@ -326,7 +326,7 @@ function Analytics() {
                         <div className="panel-header">
                             <div>
                                 <h3>{PERIODS.find((item) => item.value === period)?.label} Browsing Activity</h3>
-                                <p>Website visits by {period.replace('ly', '')}</p>
+                                <p>Individual visit events by {period.replace('ly', '')}; legacy aggregates are not assigned to a period</p>
                             </div>
                         </div>
 
@@ -392,8 +392,8 @@ function Analytics() {
                     <div className="chart-panel">
                         <div className="panel-header">
                             <div>
-                                <h3>Recorded Visit Counts by Hour</h3>
-                                <p>Hover over a bar to see website visits</p>
+                                <h3>Individual Visits by Hour</h3>
+                                <p>Legacy aggregate imports are excluded because their individual visit times are unknown.</p>
                             </div>
                         </div>
 

@@ -417,7 +417,7 @@ function ImportHistory() {
                             <strong>Before uploading</strong>
                             <ol>
                                 <li>Select the CSV file downloaded in Step 4.</li>
-                                <li>Make sure it contains a URL column and either a Visit Time column or both Date and Time columns. Title and Visit Count are optional.</li>
+                                <li>Make sure it contains a URL column and either a Visit Time column or both Date and Time columns. Title is optional. Accurate hourly analytics require one row per visit with visit_id and record_type=visit_event; older Visit Count files import as legacy aggregates.</li>
                                 <li>Make sure the file is no larger than 4 MB.</li>
                                 <li>Click Upload and Analyze and wait for processing to finish.</li>
                                 <li>Review your import summary. If an error appears, follow the displayed instructions.</li>
@@ -451,7 +451,7 @@ function ImportHistory() {
 
                         <div className="csv-format-note">
                             <strong>Required headers</strong>
-                            <p><code>URL</code> and either <code>Visit Time</code> or both <code>Date</code> and <code>Time</code>. <code>Title</code> and <code>Visit Count</code> are optional.</p>
+                            <p><code>URL</code> and either <code>Visit Time</code> or both <code>Date</code> and <code>Time</code>. <code>Title</code> is optional. For accurate hourly analytics use the individual-visit format with <code>visit_id</code> and <code>record_type=visit_event</code> (one row per visit). Older aggregate files with <code>Visit Count</code> still import as legacy data and are excluded from hourly totals.</p>
                         </div>
 
                         <div className="privacy-callout">

@@ -203,7 +203,7 @@ function Upload() {
 
                     <p>
                         <code>URL</code> and <code>Visit Time</code> are required;
-                        <code>Title</code> and <code>Visit Count</code> are optional.
+                        <code>Title</code> is optional. For accurate hourly analytics use the individual-visit format with <code>visit_id</code> and <code>record_type=visit_event</code> (one row per visit). Older aggregate files with <code>Visit Count</code> still import as legacy data and are excluded from hourly totals.
                         Common header variants such as{' '}
                         <code>Website URL</code>, <code>Page Title</code> and{' '}
                         <code>Last Visit Time</code> are recognized automatically,
@@ -213,8 +213,8 @@ function Upload() {
 
                     <p>
                         No export yet?{' '}
-                        <a href="/sample-browser-history.csv" download>
-                            Download a sample CSV
+                        <a href="/sample-individual-visits.csv" download>
+                            Download an individual-visit sample CSV
                         </a>{' '}
                         to test the complete flow.
                     </p>
