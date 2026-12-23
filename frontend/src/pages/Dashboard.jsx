@@ -478,7 +478,7 @@ function Dashboard() {
                 <div className="chart-panel">
                     <div className="panel-header">
                         <div>
-                            <h3>Hourly Activity</h3>
+                            <h3>Recorded Visit Counts by Hour</h3>
                             <p>Hover over a bar to see website visits</p>
                         </div>
                     </div>

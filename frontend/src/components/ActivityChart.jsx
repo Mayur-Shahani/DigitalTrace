@@ -378,7 +378,7 @@ export function HourlyBarChart({
             return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
         }),
         datasets: [{
-            label: 'Total Visits',
+            label: 'Recorded Visit Counts',
             data: chartValues.values,
             backgroundColor: '#2563EB',
             hoverBackgroundColor: '#60A5FA',
@@ -403,7 +403,7 @@ export function HourlyBarChart({
                         return `Time: ${context[0].label}`;
                     },
                     label: (context) => {
-                        return `Total Visits: ${formatVisitCount(hourly[context.dataIndex].total_visits)}`;
+                        return `Recorded Visit Counts: ${formatVisitCount(hourly[context.dataIndex].total_visits)}`;
                     },
                     afterBody: (context) => {
                         const selectedHour = Number(
