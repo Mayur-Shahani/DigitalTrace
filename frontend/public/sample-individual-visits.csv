@@ -1,6 +1,0 @@
-url,title,visit_time,visit_id,referring_visit_id,transition,record_type
-https://example.com/,Example,2026-12-23T09:00:00.000Z,101,,typed,visit_event
-https://example.com/,Example,2026-12-23T09:30:00.000Z,102,101,link,visit_event
-https://example.com/,Example,2026-12-23T10:00:00.000Z,103,102,link,visit_event
-https://example.com/,Example,2026-12-23T11:00:00.000Z,104,103,link,visit_event
-https://example.com/,Example,2026-12-23T14:00:00.000Z,105,104,link,visit_event
