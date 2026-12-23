@@ -12,14 +12,6 @@ const PERIOD_UNITS = {
     monthly: 'month'
 };
 
-// Individual events are the only rows whose timestamp is known to be the
-// timestamp of that visit. Legacy aggregates keep their recorded total,
-// but are reported separately and never folded into time buckets as if
-// every aggregated visit happened at last_visit_time.
-const ACCURATE_VISITS_SQL = `COALESCE(SUM(CASE WHEN bh.record_type = 'visit_event' THEN 1 ELSE 0 END), 0)`;
-const LEGACY_VISITS_SQL = `COALESCE(SUM(CASE WHEN bh.record_type = 'legacy_aggregate' THEN bh.visit_count ELSE 0 END), 0)`;
-const RECORDED_VISITS_SQL = `COALESCE(SUM(bh.visit_count), 0)`;
-
 function getPeriod(value) {
     return PERIODS.has(value) ? value : 'daily';
 }
@@ -54,9 +46,7 @@ router.get('/summary', authMiddleware, async (req, res) => {
 
         const totalsResult = await db.query(
             `SELECT
-                ${RECORDED_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_visit_count,
+                COALESCE(SUM(bh.visit_count), 0) AS total_visits,
                 COUNT(DISTINCT bh.domain_id)::int AS unique_websites
              FROM browser_history bh
              WHERE ${where.sql}`,
@@ -71,9 +61,7 @@ router.get('/summary', authMiddleware, async (req, res) => {
         const popularResult = await db.query(
             `SELECT
                 d.hostname AS website_url,
-                ${RECORDED_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_visit_count
+                COALESCE(SUM(bh.visit_count), 0) AS total_visits
              FROM browser_history bh
              INNER JOIN domains d ON bh.domain_id = d.id
              WHERE ${where.sql}
@@ -85,11 +73,6 @@ router.get('/summary', authMiddleware, async (req, res) => {
 
         res.json({
             total_visits: totalsResult.rows[0].total_visits,
-            accurate_visit_count: totalsResult.rows[0].accurate_visit_count,
-            legacy_visit_count: totalsResult.rows[0].legacy_visit_count,
-            data_quality: Number(totalsResult.rows[0].legacy_visit_count) > 0
-                ? 'mixed_or_legacy'
-                : 'individual_visit_events',
             unique_websites: totalsResult.rows[0].unique_websites,
             total_files: filesResult.rows[0].total_files,
             most_visited_website: popularResult.rows[0] || null
@@ -113,9 +96,7 @@ router.get('/categories', authMiddleware, async (req, res) => {
         const result = await db.query(
             `SELECT
                 COALESCE(wc.category_name, 'Uncategorized') AS category_name,
-                ${RECORDED_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_visit_count
+                COALESCE(SUM(bh.visit_count), 0) AS total_visits
              FROM browser_history bh
              LEFT JOIN domains d ON bh.domain_id = d.id
              LEFT JOIN website_categories wc ON d.category_id = wc.id
@@ -145,9 +126,7 @@ router.get('/websites', authMiddleware, async (req, res) => {
         const result = await db.query(
             `SELECT
                 d.hostname AS website_url,
-                ${RECORDED_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_visit_count
+                COALESCE(SUM(bh.visit_count), 0) AS total_visits
              FROM browser_history bh
              INNER JOIN domains d ON bh.domain_id = d.id
              WHERE ${where.sql}
@@ -178,9 +157,7 @@ router.get('/domains', authMiddleware, async (req, res) => {
                 d.hostname,
                 COALESCE(wc.category_name, 'Uncategorized') AS category_name,
                 COUNT(DISTINCT bh.website_url)::int AS unique_urls,
-                ${RECORDED_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_visit_count
+                COALESCE(SUM(bh.visit_count), 0) AS total_visits
              FROM browser_history bh
              INNER JOIN domains d ON bh.domain_id = d.id
              LEFT JOIN website_categories wc ON d.category_id = wc.id
@@ -202,10 +179,10 @@ router.get('/domains', authMiddleware, async (req, res) => {
     }
 });
 
-// Daily, weekly or monthly activity. total_visits counts only individual
-// visit events in the bucket; legacy aggregates are reported separately
-// and never assigned to their last-visit bucket. record_count is the
-// number of imported rows whose recorded time falls in the bucket.
+// Daily, weekly or monthly activity: URL records by last recorded visit.
+// record_count counts imported rows; total_visits is a deprecated alias
+// kept for older clients and now carries the same record count, NOT the
+// summed lifetime visit_count.
 router.get('/activity', authMiddleware, async (req, res) => {
     try {
         const period = getPeriod(req.query.period);
@@ -216,10 +193,7 @@ router.get('/activity', authMiddleware, async (req, res) => {
             `SELECT
                 to_char(date_trunc($${where.values.length + 1}::text, bh.visit_time), 'YYYY-MM-DD') AS bucket,
                 COUNT(*)::int AS record_count,
-                ${ACCURATE_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_recorded_visits,
-                ${RECORDED_VISITS_SQL} AS recorded_total_visits
+                COUNT(*)::int AS total_visits
              FROM browser_history bh
              WHERE ${where.sql}
              GROUP BY 1
@@ -229,9 +203,7 @@ router.get('/activity', authMiddleware, async (req, res) => {
 
         res.json({
             period,
-            buckets: result.rows,
-            timestamp_accuracy: 'individual_visit_events_only',
-            legacy_note: 'legacy_recorded_visits are shown separately because their individual timestamps are unknown.'
+            buckets: result.rows
         });
 
     } catch (error) {
@@ -244,23 +216,20 @@ router.get('/activity', authMiddleware, async (req, res) => {
     }
 });
 
-// Individual visits per hour of day (all 24 hours, zero-filled)
+// URL records last visited per hour of day (all 24 hours)
 router.get('/hourly', authMiddleware, async (req, res) => {
     try {
         const where = whereFor(req);
 
-        // Never SUM(visit_count) into an hour: a legacy record's lifetime
-        // count did not all happen in its last-visit hour. Only individual
-        // visit events count toward total_visits; legacy totals are
-        // reported separately. generate_series guarantees all 24 buckets.
+        // Each imported row is one URL record whose visit_time is its last
+        // recorded visit. Count records, never SUM(visit_count): the lifetime
+        // count did not all happen in the last-visit hour. generate_series
+        // guarantees all 24 hour buckets, including zero-record hours.
         const result = await db.query(
             `SELECT
                 hours.activity_hour,
                 COUNT(bh.id)::int AS record_count,
-                ${ACCURATE_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_recorded_visits,
-                ${RECORDED_VISITS_SQL} AS recorded_total_visits
+                COUNT(bh.id)::int AS total_visits
              FROM generate_series(0, 23) AS hours(activity_hour)
              LEFT JOIN browser_history bh
                ON EXTRACT(HOUR FROM bh.visit_time)::int = hours.activity_hour
@@ -282,7 +251,7 @@ router.get('/hourly', authMiddleware, async (req, res) => {
     }
 });
 
-// Per-hour, per-website individual-visit breakdown
+// Per-hour, per-website URL-record breakdown
 router.get('/hourly-websites', authMiddleware, async (req, res) => {
     try {
         const where = whereFor(req);
@@ -292,15 +261,12 @@ router.get('/hourly-websites', authMiddleware, async (req, res) => {
                 EXTRACT(HOUR FROM bh.visit_time)::int AS activity_hour,
                 d.hostname AS website_url,
                 COUNT(*)::int AS record_count,
-                ${ACCURATE_VISITS_SQL} AS total_visits,
-                ${ACCURATE_VISITS_SQL} AS accurate_visit_count,
-                ${LEGACY_VISITS_SQL} AS legacy_recorded_visits,
-                ${RECORDED_VISITS_SQL} AS recorded_total_visits
+                COUNT(*)::int AS total_visits
              FROM browser_history bh
              INNER JOIN domains d ON bh.domain_id = d.id
              WHERE ${where.sql}
              GROUP BY 1, 2
-             ORDER BY 1 ASC, total_visits DESC, record_count DESC`,
+             ORDER BY 1 ASC, record_count DESC`,
             where.values
         );
 
@@ -331,8 +297,6 @@ router.get('/recent', authMiddleware, async (req, res) => {
                 bh.page_title,
                 bh.visit_time,
                 bh.visit_count,
-                bh.record_type,
-                bh.source_visit_id,
                 d.hostname,
                 u.name AS uploader_name,
                 COALESCE(wc.category_name, 'Uncategorized') AS category_name

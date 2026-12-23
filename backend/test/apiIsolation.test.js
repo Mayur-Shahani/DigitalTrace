@@ -24,7 +24,6 @@ const historyFixtures = [
         page_title: 'Alpha one',
         visit_time: '2025-04-10 10:00:00',
         visit_count: 2,
-        record_type: 'legacy_aggregate',
         hostname: 'alpha.example',
         category_name: 'Technology'
     },
@@ -37,7 +36,6 @@ const historyFixtures = [
         page_title: 'Beta two',
         visit_time: '2025-04-11 11:00:00',
         visit_count: 1,
-        record_type: 'legacy_aggregate',
         hostname: 'beta.example',
         category_name: 'Education'
     },
@@ -50,7 +48,6 @@ const historyFixtures = [
         page_title: 'Private B one',
         visit_time: '2025-04-10 12:00:00',
         visit_count: 3,
-        record_type: 'legacy_aggregate',
         hostname: 'private-b.example',
         category_name: 'Entertainment'
     },
@@ -63,7 +60,6 @@ const historyFixtures = [
         page_title: 'Private B two',
         visit_time: '2025-04-11 13:00:00',
         visit_count: 4,
-        record_type: 'legacy_aggregate',
         hostname: 'private-b.example',
         category_name: 'Entertainment'
     }
@@ -236,29 +232,6 @@ function createFakeDatabase() {
         return totals;
     }
 
-    function breakdown(rows) {
-        return {
-            total_visits: rows.reduce((sum, row) => sum + Number(row.visit_count), 0),
-            accurate_visit_count: rows.filter((row) => row.record_type === 'visit_event').length,
-            legacy_visit_count: rows
-                .filter((row) => row.record_type !== 'visit_event')
-                .reduce((sum, row) => sum + Number(row.visit_count), 0)
-        };
-    }
-
-    function timeBreakdown(rows) {
-        const accurate = rows.filter((row) => row.record_type === 'visit_event').length;
-        const legacy = rows
-            .filter((row) => row.record_type !== 'visit_event')
-            .reduce((sum, row) => sum + Number(row.visit_count), 0);
-        return {
-            total_visits: accurate,
-            accurate_visit_count: accurate,
-            legacy_recorded_visits: legacy,
-            recorded_total_visits: accurate + legacy
-        };
-    }
-
     function dateBucket(value, unit) {
         const date = new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
         if (unit === 'month') {
@@ -311,38 +284,38 @@ function createFakeDatabase() {
                 assert.ok(unitMatch, 'Activity query must bind its period unit');
                 const unit = values[Number(unitMatch[1]) - 1];
                 assert.ok(['day', 'week', 'month'].includes(unit));
-                const grouped = new Map();
+                const totals = new Map();
                 for (const row of rows) {
                     const bucket = dateBucket(row.visit_time, unit);
-                    grouped.set(bucket, [...(grouped.get(bucket) || []), row]);
+                    totals.set(bucket, (totals.get(bucket) || 0) + 1);
                 }
-                const buckets = [...grouped.entries()]
+                const buckets = [...totals.entries()]
                     .sort(([left], [right]) => left.localeCompare(right))
-                    .map(([bucket, bucketRows]) => ({
+                    .map(([bucket, record_count]) => ({
                         bucket,
-                        record_count: bucketRows.length,
-                        ...timeBreakdown(bucketRows)
+                        record_count,
+                        total_visits: record_count
                     }));
                 return Promise.resolve(result(buckets));
             }
 
             if (/EXTRACT\(HOUR FROM bh\.visit_time\)/i.test(normalizedSql)) {
                 if (/d\.hostname AS website_url/i.test(normalizedSql)) {
-                    const grouped = new Map();
+                    const totals = new Map();
                     for (const row of rows) {
                         const activity_hour = Number(row.visit_time.slice(11, 13));
                         const key = `${activity_hour}|${row.hostname}`;
-                        grouped.set(key, [...(grouped.get(key) || []), row]);
+                        totals.set(key, (totals.get(key) || 0) + 1);
                     }
                     return Promise.resolve(result(
-                        [...grouped.entries()]
-                            .map(([key, groupedRows]) => {
+                        [...totals.entries()]
+                            .map(([key, record_count]) => {
                                 const [hour, website_url] = key.split('|');
                                 return {
                                     activity_hour: Number(hour),
                                     website_url,
-                                    record_count: groupedRows.length,
-                                    ...timeBreakdown(groupedRows)
+                                    record_count,
+                                    total_visits: record_count
                                 };
                             })
                             .sort((left, right) =>
@@ -352,20 +325,17 @@ function createFakeDatabase() {
                     ));
                 }
 
-                const grouped = new Map();
+                const totals = new Map();
                 for (const row of rows) {
                     const hour = Number(row.visit_time.slice(11, 13));
-                    grouped.set(hour, [...(grouped.get(hour) || []), row]);
+                    totals.set(hour, (totals.get(hour) || 0) + 1);
                 }
                 return Promise.resolve(result(
-                    Array.from({ length: 24 }, (_, activity_hour) => {
-                        const groupedRows = grouped.get(activity_hour) || [];
-                        return {
-                            activity_hour,
-                            record_count: groupedRows.length,
-                            ...timeBreakdown(groupedRows)
-                        };
-                    })
+                    Array.from({ length: 24 }, (_, activity_hour) => ({
+                        activity_hour,
+                        record_count: totals.get(activity_hour) || 0,
+                        total_visits: totals.get(activity_hour) || 0
+                    }))
                 ));
             }
 
@@ -376,10 +346,10 @@ function createFakeDatabase() {
                         hostname: row.hostname,
                         category_name: row.category_name || 'Uncategorized',
                         unique_urls: new Set(),
-                        rows: []
+                        total_visits: 0
                     };
                     existing.unique_urls.add(row.website_url);
-                    existing.rows.push(row);
+                    existing.total_visits += Number(row.visit_count);
                     grouped.set(row.hostname, existing);
                 }
                 return Promise.resolve(result(
@@ -388,7 +358,7 @@ function createFakeDatabase() {
                             hostname: item.hostname,
                             category_name: item.category_name,
                             unique_urls: item.unique_urls.size,
-                            ...breakdown(item.rows)
+                            total_visits: item.total_visits
                         }))
                         .sort((left, right) =>
                             right.total_visits - left.total_visits ||
@@ -398,16 +368,14 @@ function createFakeDatabase() {
             }
 
             if (/COALESCE\(wc\.category_name/i.test(normalizedSql)) {
-                const grouped = new Map();
-                for (const row of rows) {
-                    const category = row.category_name || 'Uncategorized';
-                    grouped.set(category, [...(grouped.get(category) || []), row]);
-                }
+                const totals = aggregateBy(rows, (row) =>
+                    row.category_name || 'Uncategorized'
+                );
                 return Promise.resolve(result(
-                    [...grouped.entries()]
-                        .map(([category_name, groupedRows]) => ({
+                    [...totals.entries()]
+                        .map(([category_name, total_visits]) => ({
                             category_name,
-                            ...breakdown(groupedRows)
+                            total_visits
                         }))
                         .sort((left, right) =>
                             right.total_visits - left.total_visits ||
@@ -440,8 +408,6 @@ function createFakeDatabase() {
                                 page_title: row.page_title,
                                 visit_time: row.visit_time,
                                 visit_count: row.visit_count,
-                                record_type: row.record_type || 'legacy_aggregate',
-                                source_visit_id: row.source_visit_id || null,
                                 hostname: row.hostname,
                                 uploader_name: user.name,
                                 category_name: row.category_name || 'Uncategorized'
@@ -452,7 +418,10 @@ function createFakeDatabase() {
 
             if (/COUNT\(DISTINCT bh\.domain_id\)/i.test(normalizedSql)) {
                 return Promise.resolve(result([{
-                    ...breakdown(rows),
+                    total_visits: rows.reduce(
+                        (sum, row) => sum + Number(row.visit_count),
+                        0
+                    ),
                     unique_websites: new Set(
                         rows.map((row) => row.domain_id).filter(Boolean)
                     ).size
@@ -460,14 +429,11 @@ function createFakeDatabase() {
             }
 
             if (/d\.hostname AS website_url/i.test(normalizedSql)) {
-                const grouped = new Map();
-                for (const row of rows) {
-                    grouped.set(row.hostname, [...(grouped.get(row.hostname) || []), row]);
-                }
-                const websites = [...grouped.entries()]
-                    .map(([website_url, groupedRows]) => ({
+                const totals = aggregateBy(rows, (row) => row.hostname);
+                const websites = [...totals.entries()]
+                    .map(([website_url, total_visits]) => ({
                         website_url,
-                        ...breakdown(groupedRows)
+                        total_visits
                     }))
                     .sort((left, right) =>
                         right.total_visits - left.total_visits ||
@@ -492,8 +458,6 @@ function createFakeDatabase() {
                             page_title: row.page_title,
                             visit_time: row.visit_time,
                             visit_count: row.visit_count,
-                            record_type: row.record_type || 'legacy_aggregate',
-                            source_visit_id: row.source_visit_id || null,
                             hostname: row.hostname,
                             uploader_name: user.name,
                             category_name: row.category_name
@@ -621,12 +585,12 @@ function createFakeDatabase() {
                 if (/^INSERT INTO browser_history\b/i.test(normalizedSql)) {
                     assert.match(
                         normalizedSql,
-                        /ON CONFLICT \(user_id, dedupe_key\) WHERE dedupe_key IS NOT NULL DO NOTHING/i
+                        /ON CONFLICT \(user_id, website_url, visit_time\) DO NOTHING/i
                     );
-                    assert.equal(values.length % 12, 0);
+                    assert.equal(values.length % 7, 0);
 
                     const insertedRows = [];
-                    for (let offset = 0; offset < values.length; offset += 12) {
+                    for (let offset = 0; offset < values.length; offset += 7) {
                         const [
                             uploadId,
                             ownerIdValue,
@@ -634,13 +598,8 @@ function createFakeDatabase() {
                             websiteUrl,
                             pageTitle,
                             visitTime,
-                            visitCount,
-                            recordType,
-                            sourceVisitId,
-                            referringVisitId,
-                            transition,
-                            dedupeKey
-                        ] = values.slice(offset, offset + 12);
+                            visitCount
+                        ] = values.slice(offset, offset + 7);
                         const ownerId = Number(ownerIdValue);
                         assert.ok(TEST_USERS.some((user) => user.id === ownerId));
 
@@ -656,8 +615,8 @@ function createFakeDatabase() {
 
                         const duplicate = state.history.some((row) =>
                             Number(row.user_id) === ownerId &&
-                            row.dedupe_key &&
-                            row.dedupe_key === dedupeKey
+                            row.website_url === websiteUrl &&
+                            row.visit_time === visitTime
                         );
                         if (duplicate) {
                             continue;
@@ -675,16 +634,11 @@ function createFakeDatabase() {
                             page_title: pageTitle,
                             visit_time: visitTime,
                             visit_count: Number(visitCount),
-                            record_type: recordType,
-                            source_visit_id: sourceVisitId,
-                            referring_visit_id: referringVisitId,
-                            transition,
-                            dedupe_key: dedupeKey,
                             hostname,
                             category_name: 'Other'
                         };
                         state.history.push(row);
-                        insertedRows.push({ visit_count: row.visit_count, record_type: row.record_type });
+                        insertedRows.push({ visit_count: row.visit_count });
                     }
 
                     return {
@@ -695,17 +649,13 @@ function createFakeDatabase() {
 
                 if (/^UPDATE uploaded_files\b/i.test(normalizedSql)) {
                     const file = state.uploads.find(
-                        (item) => Number(item.id) === Number(values[7]) &&
-                            Number(item.user_id) === Number(values[8])
+                        (item) => Number(item.id) === Number(values[4])
                     );
                     assert.ok(file, 'Upload update must reference a mock upload');
                     file.row_count = Number(values[0]);
                     file.visit_count = Number(values[1]);
                     file.duplicate_count = Number(values[2]);
                     file.status = values[3];
-                    file.import_format = values[4];
-                    file.visit_event_count = Number(values[5]);
-                    file.legacy_aggregate_count = Number(values[6]);
                     return result([]);
                 }
 
@@ -970,8 +920,8 @@ test('all eight analytics endpoints isolate both authenticated users', async (t)
                         body.map((row) => row.activity_hour),
                         Array.from({ length: 24 }, (_, hour) => hour)
                     );
-                    // All 24 hours, zero-filled. Lifetime visit_count must
-                    // not land in the last-visit hour as total_visits.
+                    // One record per hour here, even though visit_count > 1:
+                    // lifetime counts must not land in the last-visit hour.
                     assert.equal(
                         body.reduce((sum, row) => sum + row.record_count, 0),
                         2
@@ -980,7 +930,7 @@ test('all eight analytics endpoints isolate both authenticated users', async (t)
                         /generate_series\(0, 23\)/i.test(call.sql)
                     );
                     assert.ok(hourlyCall);
-                    assert.match(hourlyCall.sql, /record_type = 'visit_event'/i);
+                    assert.doesNotMatch(hourlyCall.sql, /SUM\(bh\.visit_count\)/i);
                 }
 
                 if (endpoint === '/activity') {
@@ -1246,9 +1196,9 @@ test('duplicate upload behavior is isolated by authenticated user ID', async () 
     for (const insert of historyInserts) {
         assert.match(
             insert.sql,
-            /ON CONFLICT \(user_id, dedupe_key\) WHERE dedupe_key IS NOT NULL DO NOTHING/i
+            /ON CONFLICT \(user_id, website_url, visit_time\) DO NOTHING/i
         );
-        for (let offset = 0; offset < insert.values.length; offset += 12) {
+        for (let offset = 0; offset < insert.values.length; offset += 7) {
             assert.ok([101, 202].includes(Number(insert.values[offset + 1])));
         }
     }

@@ -323,9 +323,6 @@ function HistoryPage() {
                                                             ×{item.visit_count}
                                                         </span>
                                                     )}
-                                                    <span className="visit-count-badge">
-                                                        {item.record_type === 'visit_event' ? 'Individual visit' : 'Legacy aggregate'}
-                                                    </span>
                                                 </div>
                                             </td>
                                         </tr>

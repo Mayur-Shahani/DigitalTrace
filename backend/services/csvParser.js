@@ -22,7 +22,6 @@
  */
 
 const csv = require('csv-parser');
-const crypto = require('crypto');
 const { Readable } = require('stream');
 
 const MAX_ROWS = 50000;
@@ -72,17 +71,8 @@ const COLUMN_ALIASES = {
         'count',
         'numberofvisits',
         'totalvisits'
-    ],
-    recordType: ['recordtype', 'recordkind', 'datatype'],
-    visitId: ['visitid', 'eventid', 'visiteventid'],
-    referringVisitId: ['referringvisitid', 'referrervisitid'],
-    transition: ['transition', 'visittransition']
+    ]
 };
-
-const RECORD_TYPES = Object.freeze({
-    VISIT_EVENT: 'visit_event',
-    LEGACY_AGGREGATE: 'legacy_aggregate'
-});
 
 class CsvValidationError extends Error {
     constructor(message, details = []) {
@@ -122,11 +112,7 @@ function detectColumns(headers) {
         title: pick(COLUMN_ALIASES.title),
         date: pick(COLUMN_ALIASES.date),
         time: pick(COLUMN_ALIASES.time) || pick(COLUMN_ALIASES.date),
-        visitCount: pick(COLUMN_ALIASES.visitCount),
-        recordType: pick(COLUMN_ALIASES.recordType),
-        visitId: pick(COLUMN_ALIASES.visitId),
-        referringVisitId: pick(COLUMN_ALIASES.referringVisitId),
-        transition: pick(COLUMN_ALIASES.transition)
+        visitCount: pick(COLUMN_ALIASES.visitCount)
     };
 }
 
@@ -365,34 +351,6 @@ function readCell(row, header) {
         : String(value).trim();
 }
 
-function normalizeRecordType(value) {
-    const normalized = String(value || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '');
-
-    if (['visit_event', 'individual_visit', 'event'].includes(normalized)) {
-        return RECORD_TYPES.VISIT_EVENT;
-    }
-
-    if (['legacy_aggregate', 'aggregate', 'legacy', 'aggregated'].includes(normalized)) {
-        return RECORD_TYPES.LEGACY_AGGREGATE;
-    }
-
-    return normalized ? null : '';
-}
-
-function buildDedupeKey(record) {
-    const semanticKey = record.recordType === RECORD_TYPES.VISIT_EVENT && record.sourceVisitId
-        ? `visit_event:${record.sourceVisitId}`
-        : `${record.recordType}:${record.websiteUrl}|${record.visitTime}`;
-
-    // Hash so a maximum-length URL cannot exceed PostgreSQL's index
-    // entry limit. The migration uses md5() with the same input format.
-    return crypto.createHash('md5').update(semanticKey).digest('hex');
-}
-
 /**
  * Parse an uploaded CSV buffer into validated history records.
  *
@@ -504,64 +462,25 @@ async function parseHistoryCsv(buffer, maxRows = MAX_ROWS) {
         }
 
         let visitCount = 1;
-        let hasExplicitVisitCount = false;
 
         if (columns.visitCount) {
             const rawCount = readCell(row, columns.visitCount);
 
             if (rawCount) {
-                hasExplicitVisitCount = true;
                 const parsedCount = Number(rawCount.replace(/,/g, ''));
 
-                if (!Number.isInteger(parsedCount) || parsedCount < 1 || parsedCount > 100000) {
-                    errors.push(`Row ${rowNumber}: visit count must be a whole number between 1 and 100000.`);
-                    return;
+                if (Number.isFinite(parsedCount) && parsedCount >= 1) {
+                    visitCount = Math.min(Math.floor(parsedCount), 100000);
                 }
-
-                visitCount = parsedCount;
             }
         }
 
-        const sourceVisitId = readCell(row, columns.visitId).slice(0, 128) || null;
-        const referringVisitId = readCell(row, columns.referringVisitId).slice(0, 128) || null;
-        const transition = readCell(row, columns.transition).slice(0, 64) || null;
-        const declaredRecordType = normalizeRecordType(readCell(row, columns.recordType));
-
-        if (declaredRecordType === null) {
-            errors.push(`Row ${rowNumber}: record_type must be "visit_event" or "legacy_aggregate".`);
-            return;
-        }
-
-        // A visit_id is the Chrome VisitItem identifier, so its presence
-        // identifies a genuine individual event. The old extension format
-        // has no visit_id/record_type and is therefore legacy, even when
-        // visitCount happens to be 1: its timestamp may be last_visit_time.
-        const recordType = declaredRecordType ||
-            (sourceVisitId ? RECORD_TYPES.VISIT_EVENT : RECORD_TYPES.LEGACY_AGGREGATE);
-
-        if (recordType === RECORD_TYPES.VISIT_EVENT && hasExplicitVisitCount && visitCount !== 1) {
-            errors.push(
-                `Row ${rowNumber}: visit_event rows represent one visit and cannot have visit_count greater than 1.`
-            );
-            return;
-        }
-
-        if (recordType === RECORD_TYPES.VISIT_EVENT) {
-            visitCount = 1;
-        }
-
-        const record = {
+        records.push({
             websiteUrl: url,
             pageTitle: title ? title.slice(0, MAX_TITLE_LENGTH) : null,
             visitTime: formatDateTime(parsedTime),
-            visitCount,
-            recordType,
-            sourceVisitId,
-            referringVisitId,
-            transition
-        };
-        record.dedupeKey = buildDedupeKey(record);
-        records.push(record);
+            visitCount
+        });
     });
 
     if (errors.length > 0) {
@@ -571,22 +490,11 @@ async function parseHistoryCsv(buffer, maxRows = MAX_ROWS) {
         );
     }
 
-    const visitEventCount = records.filter(
-        (record) => record.recordType === RECORD_TYPES.VISIT_EVENT
-    ).length;
-
     return {
         records,
         rowCount: records.length,
         headers,
-        columns,
-        format: visitEventCount === records.length
-            ? RECORD_TYPES.VISIT_EVENT
-            : visitEventCount === 0
-                ? RECORD_TYPES.LEGACY_AGGREGATE
-                : 'mixed',
-        visitEventCount,
-        legacyAggregateCount: records.length - visitEventCount
+        columns
     };
 }
 
@@ -596,8 +504,5 @@ module.exports = {
     detectColumns,
     normalizeHeader,
     formatDateTime,
-    CsvValidationError,
-    RECORD_TYPES,
-    normalizeRecordType,
-    buildDedupeKey
+    CsvValidationError
 };
