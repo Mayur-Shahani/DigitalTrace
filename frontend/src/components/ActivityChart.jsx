@@ -32,7 +32,6 @@ ChartJS.register(
     Title
 );
 
-const recordCountOf = (item) => item?.record_count ?? item?.total_visits ?? 0;
 
 const getChartScaleTitle = (theme, scaleFactor) => ({
     display: scaleFactor > 1n,
@@ -147,7 +146,7 @@ export function ActivityLineChart({
     period = 'daily'
 }) {
     const chartValues = scaleVisitCountsForChart(
-        activity.map(recordCountOf)
+        activity.map(item => item.total_visits ?? 0)
     );
     const data = {
         labels: activity.map(item => {
@@ -181,7 +180,7 @@ export function ActivityLineChart({
             });
         }),
         datasets: [{
-            label: 'URL records last visited',
+            label: 'Individual Website Visits',
             data: chartValues.values,
             borderColor: '#3B82F6',
             backgroundColor: 'rgba(59, 130, 246, 0.15)',
@@ -207,7 +206,7 @@ export function ActivityLineChart({
                 ...getChartOptions(theme, chartValues.scaleFactor).plugins.tooltip,
                 callbacks: {
                     label: (context) =>
-                        `URL records last visited: ${formatVisitCount(recordCountOf(activity[context.dataIndex]))}`
+                        `Individual visits: ${formatVisitCount(activity[context.dataIndex].total_visits)} (legacy recorded separately: ${formatVisitCount(activity[context.dataIndex].legacy_recorded_visits || 0)})`
                 }
             }
         },
@@ -368,10 +367,10 @@ export function HourlyBarChart({
 }) {
     const byHour = new Map(hourly.map(item => [Number(item.activity_hour), item]));
     const hourly24 = Array.from({ length: 24 }, (_, hour) =>
-        byHour.get(hour) || { activity_hour: hour, record_count: 0 }
+        byHour.get(hour) || { activity_hour: hour, record_count: 0, total_visits: 0, legacy_recorded_visits: 0 }
     );
     const chartValues = scaleVisitCountsForChart(
-        hourly24.map(recordCountOf)
+        hourly24.map(item => item.total_visits ?? 0)
     );
     const data = {
         labels: hourly24.map(item => {
@@ -384,7 +383,7 @@ export function HourlyBarChart({
             return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
         }),
         datasets: [{
-            label: 'URL records last visited',
+            label: 'Individual Visits',
             data: chartValues.values,
             backgroundColor: '#2563EB',
             hoverBackgroundColor: '#60A5FA',
@@ -409,7 +408,7 @@ export function HourlyBarChart({
                         return `Time: ${context[0].label}`;
                     },
                     label: (context) => {
-                        return `URL records last visited: ${formatVisitCount(recordCountOf(hourly24[context.dataIndex]))}`;
+                        return `Individual visits: ${formatVisitCount(hourly24[context.dataIndex].total_visits || 0)} (legacy excluded: ${formatVisitCount(hourly24[context.dataIndex].legacy_recorded_visits || 0)})`;
                     },
                     afterBody: (context) => {
                         const selectedHour = Number(
@@ -426,7 +425,7 @@ export function HourlyBarChart({
 
                         return [
                             '',
-                            'Websites (URL records last visited this hour):',
+                            'Websites (individual visits this hour):',
                             ...websitesAtHour.map(item => {
                                 let websiteName = item.website_url;
 
@@ -438,7 +437,7 @@ export function HourlyBarChart({
                                     // Keep original URL if invalid.
                                 }
 
-                                return `${websiteName}: ${formatVisitCount(recordCountOf(item))} URL records`;
+                                return `${websiteName}: ${formatVisitCount(item.total_visits || 0)} individual visits`;
                             })
                         ];
                     }

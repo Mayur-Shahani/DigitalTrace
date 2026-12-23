@@ -142,9 +142,7 @@ function Analytics() {
         setError('');
     };
 
-    // Lifetime recorded visits come from the website totals; activity
-    // buckets now count URL records, so summing them would understate visits.
-    const totalVisits = websites.reduce(
+    const totalVisits = activity.reduce(
         (total, item) => total + parseVisitCount(item.total_visits),
         0n
     );
@@ -155,7 +153,7 @@ function Analytics() {
 
     const mostActiveBucket = activity.reduce(
         (highest, current) => !highest ||
-            compareVisitCounts(current.record_count ?? current.total_visits, highest.record_count ?? highest.total_visits) > 0
+            compareVisitCounts(current.total_visits, highest.total_visits) > 0
             ? current
             : highest,
         null
@@ -175,10 +173,10 @@ function Analytics() {
 
     const stats = [
         {
-            title: 'Total Visits',
+            title: 'Individual Visits',
             value: formatVisitCount(totalVisits),
             icon: Activity,
-            description: 'Total recorded browsing visits'
+            description: 'Verified individual visit events in this period'
         },
         {
             title: 'Unique Domains',
@@ -199,7 +197,7 @@ function Analytics() {
             value: formattedActiveBucket,
             icon: CalendarDays,
             description: mostActiveBucket
-                ? `${formatVisitCount(mostActiveBucket.record_count ?? mostActiveBucket.total_visits)} URL records last visited in this period`
+                ? `${formatVisitCount(mostActiveBucket.total_visits)} individual visits in this period`
                 : 'No activity recorded'
         }
     ];
@@ -328,7 +326,7 @@ function Analytics() {
                         <div className="panel-header">
                             <div>
                                 <h3>{PERIODS.find((item) => item.value === period)?.label} Browsing Activity</h3>
-                                <p>URL records by last recorded visit, by {period.replace('ly', '')}</p>
+                                <p>Individual visit events by {period.replace('ly', '')}; legacy aggregates are not assigned to a period</p>
                             </div>
                         </div>
 
@@ -394,8 +392,8 @@ function Analytics() {
                     <div className="chart-panel">
                         <div className="panel-header">
                             <div>
-                                <h3>URLs Last Visited by Hour</h3>
-                                <p>Each bar counts imported URL records by their last recorded visit hour — not total visits. Hover for websites.</p>
+                                <h3>Individual Visits by Hour</h3>
+                                <p>All 24 hours shown. Legacy aggregate imports are excluded because their individual visit times are unknown. Hover for websites.</p>
                             </div>
                         </div>
 
