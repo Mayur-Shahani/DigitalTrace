@@ -227,7 +227,7 @@ function createFakeDatabase() {
         const totals = new Map();
         for (const row of rows) {
             const key = getKey(row);
-            totals.set(key, (totals.get(key) || 0) + Number(row.visit_count));
+            totals.set(key, (totals.get(key) || 0) + 1);
         }
         return totals;
     }
@@ -271,7 +271,7 @@ function createFakeDatabase() {
             nextQueryError = null;
             return Promise.reject(error);
         }
-        if (/FROM browser_history bh/i.test(normalizedSql)) {
+        if (/(?:FROM|JOIN) browser_history bh/i.test(normalizedSql)) {
             const ownerId = assertHistoryOwner(normalizedSql, values);
             const rows = filterHistory(normalizedSql, values, ownerId);
 
@@ -284,12 +284,18 @@ function createFakeDatabase() {
                 assert.ok(unitMatch, 'Activity query must bind its period unit');
                 const unit = values[Number(unitMatch[1]) - 1];
                 assert.ok(['day', 'week', 'month'].includes(unit));
-                const totals = aggregateBy(rows, (row) =>
-                    dateBucket(row.visit_time, unit)
-                );
+                const totals = new Map();
+                for (const row of rows) {
+                    const bucket = dateBucket(row.visit_time, unit);
+                    totals.set(bucket, (totals.get(bucket) || 0) + 1);
+                }
                 const buckets = [...totals.entries()]
                     .sort(([left], [right]) => left.localeCompare(right))
-                    .map(([bucket, total_visits]) => ({ bucket, total_visits }));
+                    .map(([bucket, record_count]) => ({
+                        bucket,
+                        record_count,
+                        total_visits: record_count
+                    }));
                 return Promise.resolve(result(buckets));
             }
 
@@ -299,35 +305,37 @@ function createFakeDatabase() {
                     for (const row of rows) {
                         const activity_hour = Number(row.visit_time.slice(11, 13));
                         const key = `${activity_hour}|${row.hostname}`;
-                        totals.set(key, (totals.get(key) || 0) + Number(row.visit_count));
+                        totals.set(key, (totals.get(key) || 0) + 1);
                     }
                     return Promise.resolve(result(
                         [...totals.entries()]
-                            .map(([key, total_visits]) => {
+                            .map(([key, record_count]) => {
                                 const [hour, website_url] = key.split('|');
                                 return {
                                     activity_hour: Number(hour),
                                     website_url,
-                                    total_visits
+                                    record_count,
+                                    total_visits: record_count
                                 };
                             })
                             .sort((left, right) =>
                                 left.activity_hour - right.activity_hour ||
-                                right.total_visits - left.total_visits
+                                right.record_count - left.record_count
                             )
                     ));
                 }
 
-                const totals = aggregateBy(rows, (row) =>
-                    Number(row.visit_time.slice(11, 13))
-                );
+                const totals = new Map();
+                for (const row of rows) {
+                    const hour = Number(row.visit_time.slice(11, 13));
+                    totals.set(hour, (totals.get(hour) || 0) + 1);
+                }
                 return Promise.resolve(result(
-                    [...totals.entries()]
-                        .sort(([left], [right]) => left - right)
-                        .map(([activity_hour, total_visits]) => ({
-                            activity_hour,
-                            total_visits
-                        }))
+                    Array.from({ length: 24 }, (_, activity_hour) => ({
+                        activity_hour,
+                        record_count: totals.get(activity_hour) || 0,
+                        total_visits: totals.get(activity_hour) || 0
+                    }))
                 ));
             }
 
@@ -825,7 +833,7 @@ async function requestApi(route, options = {}) {
 
 function assertHistoryCallsBelongTo(user, calls) {
     const historyCalls = calls.filter((call) =>
-        /FROM browser_history bh/i.test(call.sql)
+        /(?:FROM|JOIN) browser_history bh/i.test(call.sql)
     );
     assert.ok(historyCalls.length > 0, 'Expected a browser_history query');
 
@@ -904,6 +912,35 @@ test('all eight analytics endpoints isolate both authenticated users', async (t)
                         '2025-04-11',
                         'week'
                     ]);
+                }
+
+                if (endpoint === '/hourly') {
+                    assert.equal(body.length, 24);
+                    assert.deepEqual(
+                        body.map((row) => row.activity_hour),
+                        Array.from({ length: 24 }, (_, hour) => hour)
+                    );
+                    // One record per hour here, even though visit_count > 1:
+                    // lifetime counts must not land in the last-visit hour.
+                    assert.equal(
+                        body.reduce((sum, row) => sum + row.record_count, 0),
+                        2
+                    );
+                    const hourlyCall = calls.find((call) =>
+                        /generate_series\(0, 23\)/i.test(call.sql)
+                    );
+                    assert.ok(hourlyCall);
+                    assert.doesNotMatch(hourlyCall.sql, /SUM\(bh\.visit_count\)/i);
+                }
+
+                if (endpoint === '/activity') {
+                    assert.equal(
+                        body.buckets.reduce(
+                            (sum, row) => sum + row.record_count,
+                            0
+                        ),
+                        2
+                    );
                 }
 
                 if (endpoint === '/recent') {

@@ -443,24 +443,26 @@ ORDER BY total_visits DESC;
 
 ```sql
 SELECT to_char(date_trunc($1::text, bh.visit_time), 'YYYY-MM-DD') AS bucket,
-       COALESCE(SUM(bh.visit_count), 0) AS total_visits
+       COUNT(*)::int AS record_count
 FROM browser_history bh
 GROUP BY 1
 ORDER BY 1;
 ```
 
-- **Response:** `{ "period": "weekly", "buckets": [{ "bucket": "2026-11-09", "total_visits": "134" }] }`.
+- **Response:** `{ "period": "weekly", "buckets": [{ "bucket": "2026-11-09", "record_count": 12, "total_visits": 12 }] }`.
+- **Meaning:** `record_count` counts imported URL records by their last recorded visit (`visit_time`). It is deliberately NOT `SUM(visit_count)`: a record's lifetime visit total did not all happen in its last-visit day/week/month. `total_visits` is a deprecated alias carrying the same record count for older clients. Lifetime recorded visits remain available from `/analytics/summary` and `/analytics/websites`.
 
 ### GET `/analytics/hourly`
 
-- **Purpose:** hour-of-day distribution.
-- **SQL:** `EXTRACT(HOUR FROM bh.visit_time)::int`, grouped and ordered.
-- **Response:** `[{ "activity_hour": 0, "total_visits": "3" }]`.
+- **Purpose:** URL records last visited per hour of day.
+- **SQL:** `generate_series(0, 23)` left-joined to records on `EXTRACT(HOUR FROM bh.visit_time)::int`, counting records (`COUNT(bh.id)`), so all 24 hours are always returned.
+- **Response:** `[{ "activity_hour": 0, "record_count": 3, "total_visits": 3 }, ...]` (24 rows).
+- **Meaning:** each bar counts imported URL records whose last recorded visit fell in that hour — not total visits in that hour.
 
 ### GET `/analytics/hourly-websites`
 
 - **Purpose:** tooltip detail for the hourly chart.
-- **SQL:** groups by hour and hostname; the frontend filters by the hovered hour.
+- **SQL:** groups by hour and hostname counting URL records (`COUNT(*)` as `record_count`); the frontend filters by the hovered hour.
 
 ### GET `/analytics/recent?limit=5`
 

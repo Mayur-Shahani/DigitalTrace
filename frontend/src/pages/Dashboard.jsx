@@ -399,7 +399,7 @@ function Dashboard() {
                     <div className="panel-header">
                         <div>
                             <h3>Browsing Activity</h3>
-                            <p>Website visits by {period.replace('ly', '')}</p>
+                            <p>URL records by last recorded visit, by {period.replace('ly', '')}</p>
                         </div>
 
                         <div className="period-toggle" role="group" aria-label="Activity period">
@@ -478,8 +478,8 @@ function Dashboard() {
                 <div className="chart-panel">
                     <div className="panel-header">
                         <div>
-                            <h3>Recorded Visit Counts by Hour</h3>
-                            <p>Hover over a bar to see website visits</p>
+                            <h3>URLs Last Visited by Hour</h3>
+                            <p>Each bar counts imported URL records by their last recorded visit hour — not total visits. Hover for websites.</p>
                         </div>
                     </div>
 

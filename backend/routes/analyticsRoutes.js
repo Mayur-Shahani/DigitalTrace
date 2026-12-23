@@ -179,7 +179,10 @@ router.get('/domains', authMiddleware, async (req, res) => {
     }
 });
 
-// Daily, weekly or monthly activity
+// Daily, weekly or monthly activity: URL records by last recorded visit.
+// record_count counts imported rows; total_visits is a deprecated alias
+// kept for older clients and now carries the same record count, NOT the
+// summed lifetime visit_count.
 router.get('/activity', authMiddleware, async (req, res) => {
     try {
         const period = getPeriod(req.query.period);
@@ -189,7 +192,8 @@ router.get('/activity', authMiddleware, async (req, res) => {
         const result = await db.query(
             `SELECT
                 to_char(date_trunc($${where.values.length + 1}::text, bh.visit_time), 'YYYY-MM-DD') AS bucket,
-                COALESCE(SUM(bh.visit_count), 0) AS total_visits
+                COUNT(*)::int AS record_count,
+                COUNT(*)::int AS total_visits
              FROM browser_history bh
              WHERE ${where.sql}
              GROUP BY 1
@@ -212,19 +216,26 @@ router.get('/activity', authMiddleware, async (req, res) => {
     }
 });
 
-// Visits per hour of day
+// URL records last visited per hour of day (all 24 hours)
 router.get('/hourly', authMiddleware, async (req, res) => {
     try {
         const where = whereFor(req);
 
+        // Each imported row is one URL record whose visit_time is its last
+        // recorded visit. Count records, never SUM(visit_count): the lifetime
+        // count did not all happen in the last-visit hour. generate_series
+        // guarantees all 24 hour buckets, including zero-record hours.
         const result = await db.query(
             `SELECT
-                EXTRACT(HOUR FROM bh.visit_time)::int AS activity_hour,
-                COALESCE(SUM(bh.visit_count), 0) AS total_visits
-             FROM browser_history bh
-             WHERE ${where.sql}
-             GROUP BY 1
-             ORDER BY 1 ASC`,
+                hours.activity_hour,
+                COUNT(bh.id)::int AS record_count,
+                COUNT(bh.id)::int AS total_visits
+             FROM generate_series(0, 23) AS hours(activity_hour)
+             LEFT JOIN browser_history bh
+               ON EXTRACT(HOUR FROM bh.visit_time)::int = hours.activity_hour
+              AND ${where.sql}
+             GROUP BY hours.activity_hour
+             ORDER BY hours.activity_hour ASC`,
             where.values
         );
 
@@ -240,7 +251,7 @@ router.get('/hourly', authMiddleware, async (req, res) => {
     }
 });
 
-// Per-hour, per-website breakdown
+// Per-hour, per-website URL-record breakdown
 router.get('/hourly-websites', authMiddleware, async (req, res) => {
     try {
         const where = whereFor(req);
@@ -249,12 +260,13 @@ router.get('/hourly-websites', authMiddleware, async (req, res) => {
             `SELECT
                 EXTRACT(HOUR FROM bh.visit_time)::int AS activity_hour,
                 d.hostname AS website_url,
-                COALESCE(SUM(bh.visit_count), 0) AS total_visits
+                COUNT(*)::int AS record_count,
+                COUNT(*)::int AS total_visits
              FROM browser_history bh
              INNER JOIN domains d ON bh.domain_id = d.id
              WHERE ${where.sql}
              GROUP BY 1, 2
-             ORDER BY 1 ASC, total_visits DESC`,
+             ORDER BY 1 ASC, record_count DESC`,
             where.values
         );
 
